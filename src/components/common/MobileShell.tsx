@@ -1,16 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
-import { TacticalPitchView } from '../squad/TacticalPitchView';
 import { ClubDashboardView } from '../club/ClubDashboardView';
-import { LiveMatchdayView } from '../live/LiveMatchdayView';
-import { TransferMarketView } from '../market/TransferMarketView';
-import { LeaderboardView } from '../leaderboard/LeaderboardView';
-import { SuperPredictorAndRewardsView } from '../rewards/SuperPredictorAndRewardsView';
-import { CreatorDashboardView } from '../creator/CreatorDashboardView';
 import { GameAuthAndOnboardingFlow } from '../auth/GameAuthAndOnboardingFlow';
 import { NotificationsModal } from './NotificationsModal';
-import { AuthAndSettingsModal } from '../auth/AuthAndSettingsModal';
-import { AdminDashboardModal } from '../admin/AdminDashboardModal';
 import { BETA_FEATURES } from '../../config/betaFlags';
 import { formatCurrency } from '../../utils/scoringEngine';
 import { SplashScreen } from './SplashScreen';
@@ -20,22 +12,72 @@ import {
   Flame,
   Store,
   Trophy,
-  Sparkles,
   Bell,
   Settings,
   Smartphone,
   Maximize2,
   Wifi,
   Battery,
-  Award,
-  Coins,
   Database,
 } from 'lucide-react';
+
+const CreatorDashboardView = React.lazy(() =>
+  import('../creator/CreatorDashboardView').then((m) => ({ default: m.CreatorDashboardView }))
+);
+const AdminDashboardModal = React.lazy(() =>
+  import('../admin/AdminDashboardModal').then((m) => ({ default: m.AdminDashboardModal }))
+);
+const SuperPredictorAndRewardsView = React.lazy(() =>
+  import('../rewards/SuperPredictorAndRewardsView').then((m) => ({
+    default: m.SuperPredictorAndRewardsView,
+  }))
+);
+const LiveMatchdayView = React.lazy(() =>
+  import('../live/LiveMatchdayView').then((m) => ({ default: m.LiveMatchdayView }))
+);
+const TransferMarketView = React.lazy(() =>
+  import('../market/TransferMarketView').then((m) => ({ default: m.TransferMarketView }))
+);
+const LeaderboardView = React.lazy(() =>
+  import('../leaderboard/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
+);
+const TacticalPitchView = React.lazy(() =>
+  import('../squad/TacticalPitchView').then((m) => ({ default: m.TacticalPitchView }))
+);
+const AuthAndSettingsModal = React.lazy(() =>
+  import('../auth/AuthAndSettingsModal').then((m) => ({ default: m.AuthAndSettingsModal }))
+);
+
+const SPLASH_SESSION_KEY = 'supermanager_splash_shown';
+
+const ViewLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
+  <div
+    className={`${
+      fullScreen ? 'min-h-screen bg-[#14161d]' : 'min-h-[260px] bg-[#14161d]'
+    } flex flex-col items-center justify-center gap-2.5 text-slate-400`}
+  >
+    <div className="w-7 h-7 rounded-full border-2 border-emerald-500/30 border-t-emerald-400 animate-spin" />
+    <span className="text-xs font-semibold tracking-wide text-slate-400">Se încarcă...</span>
+  </div>
+);
+
+const ModalLoadingFallback: React.FC = () => (
+  <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center">
+    <div className="w-7 h-7 rounded-full border-2 border-emerald-500/30 border-t-emerald-400 animate-spin" />
+  </div>
+);
 
 export const MobileShell: React.FC = () => {
   const { user, isAuthenticated, unreadNotificationsCount, isLiveMatchWindow, squadPointsMatchday, isAdmin } = useFantasy();
 
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return sessionStorage.getItem(SPLASH_SESSION_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [activeTab, setActiveTab] = useState<'club' | 'squad' | 'live' | 'market' | 'leaderboard' | 'hub'>('club');
   const [isIPhoneFrame, setIsIPhoneFrame] = useState(false);
   const [currentTimeStr, setCurrentTimeStr] = useState(() =>
@@ -67,16 +109,38 @@ export const MobileShell: React.FC = () => {
     }
   }, [isAuthenticated, user.starterPackClaimed]);
 
-  const handleFinishSplash = React.useCallback(() => setShowSplash(false), []);
+  useEffect(() => {
+    if (!showSplash || typeof window === 'undefined') return;
+    try {
+      sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  }, [showSplash]);
 
-  // Animated Splash Screen (2 seconds with game logo & smooth fade)
+  const handleFinishSplash = React.useCallback(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+      }
+    } catch {
+      /* ignore */
+    }
+    setShowSplash(false);
+  }, []);
+
+  // Animated Splash Screen (650ms only once per tab session)
   if (showSplash) {
     return <SplashScreen onFinish={handleFinishSplash} />;
   }
 
   // Creator OS mode for verified admins (checked before starterPackClaimed so admins are not trapped on Step 1)
   if (isAuthenticated && isCreatorMode && isAdmin) {
-    return <CreatorDashboardView onExit={() => setIsCreatorMode(false)} />;
+    return (
+      <Suspense fallback={<ViewLoadingFallback fullScreen />}>
+        <CreatorDashboardView onExit={() => setIsCreatorMode(false)} />
+      </Suspense>
+    );
   }
 
   // If user is not logged in or has not finished onboarding (including 11-player starter squad reveal)
@@ -249,17 +313,19 @@ export const MobileShell: React.FC = () => {
 
         {/* Scrollable Main Content Body */}
         <main className={`flex-1 overflow-y-auto px-3.5 py-4 min-h-0 overscroll-contain ${!isIPhoneFrame ? 'pb-24 sm:pb-28' : ''}`}>
-          {activeTab === 'club' && <ClubDashboardView />}
-          {activeTab === 'squad' && <TacticalPitchView />}
-          {activeTab === 'live' && <LiveMatchdayView />}
-          {activeTab === 'market' && <TransferMarketView />}
-          {activeTab === 'leaderboard' && <LeaderboardView />}
-          {activeTab === 'hub' &&
-            (BETA_FEATURES.rewardsAndPredictorEnabled ? (
-              <SuperPredictorAndRewardsView />
-            ) : (
-              <ClubDashboardView />
-            ))}
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {activeTab === 'club' && <ClubDashboardView />}
+            {activeTab === 'squad' && <TacticalPitchView />}
+            {activeTab === 'live' && <LiveMatchdayView />}
+            {activeTab === 'market' && <TransferMarketView />}
+            {activeTab === 'leaderboard' && <LeaderboardView />}
+            {activeTab === 'hub' &&
+              (BETA_FEATURES.rewardsAndPredictorEnabled ? (
+                <SuperPredictorAndRewardsView />
+              ) : (
+                <ClubDashboardView />
+              ))}
+          </Suspense>
         </main>
 
         {/* iOS Native Bottom Tab Bar: Fixat jos permanent */}
@@ -349,23 +415,27 @@ export const MobileShell: React.FC = () => {
 
         {/* Auth & Settings Modal */}
         {showSettings && (
-          <AuthAndSettingsModal
-            onClose={() => setShowSettings(false)}
-            onOpenCreatorMode={() => {
-              if (isAdmin) {
-                setShowSettings(false);
-                setIsCreatorMode(true);
-              }
-            }}
-          />
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <AuthAndSettingsModal
+              onClose={() => setShowSettings(false)}
+              onOpenCreatorMode={() => {
+                if (isAdmin) {
+                  setShowSettings(false);
+                  setIsCreatorMode(true);
+                }
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Admin Dashboard Modal (Bază de Date & API-uri, Jucători, Reguli Ligă) - strictly for verified admins */}
         {showAdminDashboard && isAdmin && (
-          <AdminDashboardModal
-            initialTab={adminInitialTab}
-            onClose={() => setShowAdminDashboard(false)}
-          />
+          <Suspense fallback={<ModalLoadingFallback />}>
+            <AdminDashboardModal
+              initialTab={adminInitialTab}
+              onClose={() => setShowAdminDashboard(false)}
+            />
+          </Suspense>
         )}
       </div>
     </div>

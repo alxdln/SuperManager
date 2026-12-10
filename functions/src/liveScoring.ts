@@ -696,7 +696,9 @@ async function fetchSportmonksFixtureById(token: string, fixtureId: string): Pro
 /**
  * Returnează starea curentă a serviciului live (fără a expune niciodată tokenul).
  */
-export const getLiveServiceStatus = onCall({ region: REGION }, async () => {
+export const getLiveServiceStatus = onCall(
+  { region: REGION, secrets: [SPORTMONKS_API_TOKEN] },
+  async () => {
   const db = getFirestore();
   const snap = await db.collection('live_matches').doc('current').get();
   const data = snap.exists ? snap.data() || {} : {};

@@ -1,21 +1,50 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, doc, setDoc, getDoc, connectFirestoreEmulator } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  doc,
+  setDoc,
+  getDoc,
+  connectFirestoreEmulator,
+} from 'firebase/firestore';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import firebaseConfig from '../../../firebase-applet-config.json';
-
-// Initialize Firebase App & Services
-export const app = initializeApp(firebaseConfig);
-export const db = (firebaseConfig as any).firestoreDatabaseId
-  ? getFirestore(app, (firebaseConfig as any).firestoreDatabaseId)
-  : getFirestore(app);
-export const auth = getAuth(app);
-export const functions = getFunctions(app, 'europe-west1');
 
 // Emulatoare Firebase: se activeaza DOAR in modul dev, explicit, prin VITE_USE_EMULATORS=true.
 // In productie (build) acest bloc nu se executa niciodata.
 export const USING_EMULATORS =
   import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true';
+
+// Initialize Firebase App & Services
+export const app = initializeApp(firebaseConfig);
+
+const firestoreDatabaseId: string | undefined =
+  (firebaseConfig as any).firestoreDatabaseId || undefined;
+
+function createFirestoreInstance() {
+  if (!USING_EMULATORS) {
+    try {
+      const settings = {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      };
+      return firestoreDatabaseId
+        ? initializeFirestore(app, settings, firestoreDatabaseId)
+        : initializeFirestore(app, settings);
+    } catch (err) {
+      console.warn('[Firebase] Fallback la cache Firestore în memorie:', err);
+    }
+  }
+  return firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+}
+
+export const db = createFirestoreInstance();
+export const auth = getAuth(app);
+export const functions = getFunctions(app, 'europe-west1');
 
 if (USING_EMULATORS) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });

@@ -12,6 +12,28 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-firebase',
+                test: /[\\/]node_modules[\\/](firebase|@firebase)[\\/]/,
+              },
+              {
+                name: 'vendor-motion',
+                test: /[\\/]node_modules[\\/](motion|framer-motion)[\\/]/,
+              },
+              {
+                name: 'vendor-icons',
+                test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       port: 3000,
       host: '0.0.0.0',

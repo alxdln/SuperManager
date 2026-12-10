@@ -6,7 +6,7 @@ interface SplashScreenProps {
   duration?: number;
 }
 
-export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish, duration = 2000 }) => {
+export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish, duration = 650 }) => {
   const [fading, setFading] = useState(false);
   const onFinishRef = React.useRef(onFinish);
   onFinishRef.current = onFinish;
@@ -15,7 +15,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish, duration =
     // Start fading out slightly before completion
     const fadeTimer = setTimeout(() => {
       setFading(true);
-    }, Math.max(duration - 400, 1600));
+    }, Math.max(duration - 250, 350));
 
     const finishTimer = setTimeout(() => {
       onFinishRef.current();
@@ -29,7 +29,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish, duration =
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0a0d14] text-white transition-opacity duration-500 selection:bg-emerald-500 ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0a0d14] text-white transition-opacity duration-200 selection:bg-emerald-500 ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >

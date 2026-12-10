@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Player, Club, MasterDbImportReport, TransfermarktSyncReport } from '../../types/football';
 import {
   ALL_16_SUPERLIGA_PLAYERS,
@@ -7,6 +7,7 @@ import {
 } from '../../data/superligaAll16ClubsPlayers';
 import { STORAGE_KEY } from '../types';
 import {
+  USING_EMULATORS,
   loadFirestoreGlobalPlayers,
   loadFirestoreCustomPlayers,
   loadFirestoreDeletedPlayerIds,
@@ -21,6 +22,55 @@ import {
   syncTransfermarktMarketValuesServer,
 } from '../../lib/firebase';
 import { formatFullCurrency } from '../../utils/scoringEngine';
+
+const CATALOG_SYNC_TTL_MS = 30 * 60 * 1000;
+const CATALOG_SYNCED_AT_KEY = `${STORAGE_KEY}_catalog_synced_at`;
+
+function scheduleIdleStorageWrite(fn: () => void): void {
+  if (typeof window === 'undefined') return;
+  const ric = (window as any).requestIdleCallback as
+    | ((cb: () => void, opts?: { timeout: number }) => number)
+    | undefined;
+  if (typeof ric === 'function') {
+    ric(fn, { timeout: 2000 });
+  } else {
+    setTimeout(fn, 0);
+  }
+}
+
+function persistPlayersCatalogAsync(
+  list: Player[],
+  options?: { markSyncedAt?: boolean; clearOverrides?: boolean }
+): void {
+  scheduleIdleStorageWrite(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_players_v2`, JSON.stringify(list));
+      if (options?.clearOverrides) {
+        localStorage.removeItem('supermanager_player_overrides');
+      }
+      if (options?.markSyncedAt) {
+        localStorage.setItem(CATALOG_SYNCED_AT_KEY, String(Date.now()));
+      }
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function hasFreshCachedCatalog(currentPlayersCount: number): boolean {
+  if (USING_EMULATORS || currentPlayersCount <= 50) return false;
+  try {
+    const rawSyncedAt = Number(localStorage.getItem(CATALOG_SYNCED_AT_KEY) || '0');
+    if (!Number.isFinite(rawSyncedAt) || rawSyncedAt <= 0) return false;
+    if (Date.now() - rawSyncedAt >= CATALOG_SYNC_TTL_MS) return false;
+    const saved = localStorage.getItem(`${STORAGE_KEY}_players_v2`);
+    if (!saved) return false;
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) && parsed.length > 50;
+  } catch {
+    return false;
+  }
+}
 
 interface UseAdminDomainProps {
   addNotification: (notif: { title: string; message: string; type: 'transfer' | 'live_event' | 'reward' | 'injury' | 'auction' }) => void;
@@ -180,24 +230,26 @@ export function useAdminDomain({
   }, [masterPlayers, activeClubIds]);
 
   const allPlayers = masterPlayers;
+  const playersCountRef = useRef<number>(players.length);
+  playersCountRef.current = players.length;
 
-  // Persist players to localStorage
+  // Persist clubs to localStorage asynchronously
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY}_players_v2`, JSON.stringify(players));
-  }, [players]);
-
-  // Persist clubs to localStorage
-  useEffect(() => {
-    try {
-      const map: Record<string, Club> = {};
-      clubs.forEach((c) => {
-        map[c.id] = c;
-      });
-      localStorage.setItem('supermanager_db_clubs', JSON.stringify(map));
-    } catch (e) { /* ignore */ }
+    scheduleIdleStorageWrite(() => {
+      try {
+        const map: Record<string, Club> = {};
+        clubs.forEach((c) => {
+          map[c.id] = c;
+        });
+        localStorage.setItem('supermanager_db_clubs', JSON.stringify(map));
+      } catch (e) { /* ignore */ }
+    });
   }, [clubs]);
 
-  const reloadMasterDataFromFirestore = useCallback(async () => {
+  const reloadMasterDataFromFirestore = useCallback(async (force = true) => {
+    if (!force && hasFreshCachedCatalog(playersCountRef.current)) {
+      return;
+    }
     try {
       const [remotePlayers, remoteCustom, remoteDeleted, remoteClubs] = await Promise.all([
         loadFirestoreGlobalPlayers(),
@@ -300,12 +352,10 @@ export function useAdminDomain({
         }
 
         const finalList = Array.from(map.values());
-        try {
-          localStorage.setItem(`${STORAGE_KEY}_players_v2`, JSON.stringify(finalList));
-          if (hasRemoteMasterPlayers) {
-            localStorage.removeItem('supermanager_player_overrides');
-          }
-        } catch (e) { /* ignore */ }
+        persistPlayersCatalogAsync(finalList, {
+          markSyncedAt: hasRemoteMasterPlayers,
+          clearOverrides: hasRemoteMasterPlayers,
+        });
         return finalList;
       });
 
@@ -315,12 +365,12 @@ export function useAdminDomain({
     }
   }, [setUnifiedMarketItems]);
 
-  // Sync global players and clubs from Firestore (DOAR după autentificare)
+  // Sync global players and clubs from Firestore (DOAR după autentificare, cu TTL 30 min în producție)
   useEffect(() => {
     if (!isAuthenticated || !userId || userId === 'usr_guest') {
       return;
     }
-    void reloadMasterDataFromFirestore();
+    void reloadMasterDataFromFirestore(false);
   }, [isAuthenticated, userId, reloadMasterDataFromFirestore]);
 
   const updateClub = async (updatedClub: Club): Promise<boolean> => {
@@ -379,7 +429,11 @@ export function useAdminDomain({
       matchHistory: [],
     };
 
-    setMasterPlayers((prev) => [newP, ...prev]);
+    setMasterPlayers((prev) => {
+      const next = [newP, ...prev];
+      persistPlayersCatalogAsync(next);
+      return next;
+    });
 
     try {
       const customList: Player[] = JSON.parse(localStorage.getItem('supermanager_custom_players') || '[]');
@@ -429,14 +483,16 @@ export function useAdminDomain({
   };
 
   const updatePlayerStatus = (playerId: string, status: 'active' | 'injured' | 'suspended', reason?: string) => {
-    setMasterPlayers((prev) =>
-      prev.map((p) => {
+    setMasterPlayers((prev) => {
+      const next = prev.map((p) => {
         if (p.id === playerId) {
           return { ...p, status, injuryReason: reason };
         }
         return p;
-      })
-    );
+      });
+      persistPlayersCatalogAsync(next);
+      return next;
+    });
 
     const player = masterPlayers.find((p) => p.id === playerId);
     if (player && (status === 'injured' || status === 'suspended')) {
@@ -449,8 +505,8 @@ export function useAdminDomain({
   };
 
   const updatePlayerMarketValue = (playerId: string, newValue: number) => {
-    setMasterPlayers((prev) =>
-      prev.map((p) => {
+    setMasterPlayers((prev) => {
+      const next = prev.map((p) => {
         if (p.id === playerId) {
           return {
             ...p,
@@ -460,14 +516,18 @@ export function useAdminDomain({
           };
         }
         return p;
-      })
-    );
+      });
+      persistPlayersCatalogAsync(next);
+      return next;
+    });
   };
 
   const updateGlobalPlayerData = async (updatedPlayer: Player): Promise<boolean> => {
-    setMasterPlayers((prev) =>
-      prev.map((p) => (p.id === updatedPlayer.id ? { ...p, ...updatedPlayer } : p))
-    );
+    setMasterPlayers((prev) => {
+      const next = prev.map((p) => (p.id === updatedPlayer.id ? { ...p, ...updatedPlayer } : p));
+      persistPlayersCatalogAsync(next);
+      return next;
+    });
 
     await saveGlobalPlayerEdit(updatedPlayer);
 
@@ -502,9 +562,11 @@ export function useAdminDomain({
       isActive,
     };
 
-    setMasterPlayers((prev) =>
-      prev.map((p) => (p.id === playerId ? { ...p, isActive } : p))
-    );
+    setMasterPlayers((prev) => {
+      const next = prev.map((p) => (p.id === playerId ? { ...p, isActive } : p));
+      persistPlayersCatalogAsync(next);
+      return next;
+    });
 
     if (!isActive) {
       setUnifiedMarketItems((prev) =>
@@ -515,9 +577,11 @@ export function useAdminDomain({
     const ok = await saveGlobalPlayerEdit(updatedPlayer);
     if (!ok) {
       // Revert optimistic update on write failure
-      setMasterPlayers((prev) =>
-        prev.map((p) => (p.id === playerId ? target : p))
-      );
+      setMasterPlayers((prev) => {
+        const next = prev.map((p) => (p.id === playerId ? target : p));
+        persistPlayersCatalogAsync(next);
+        return next;
+      });
       return false;
     }
 
@@ -540,13 +604,14 @@ export function useAdminDomain({
       localStorage.removeItem('supermanager_deleted_player_ids');
       localStorage.removeItem('supermanager_player_overrides');
       localStorage.removeItem(`${STORAGE_KEY}_players_v2`);
+      localStorage.removeItem(CATALOG_SYNCED_AT_KEY);
       localStorage.removeItem(`${STORAGE_KEY}_unified_market`);
     } catch {
       /* ignore */
     }
 
     setUnifiedMarketItems((prev) => prev.filter((item) => !item.isLeagueListing));
-    await reloadMasterDataFromFirestore();
+    await reloadMasterDataFromFirestore(true);
 
     addNotification({
       title: '🔄 Import Sportmonks Finalizat',
@@ -562,13 +627,14 @@ export function useAdminDomain({
     try {
       localStorage.removeItem('supermanager_player_overrides');
       localStorage.removeItem(`${STORAGE_KEY}_players_v2`);
+      localStorage.removeItem(CATALOG_SYNCED_AT_KEY);
       localStorage.removeItem(`${STORAGE_KEY}_unified_market`);
     } catch {
       /* ignore */
     }
 
     setUnifiedMarketItems((prev) => prev.filter((item) => !item.isLeagueListing));
-    await reloadMasterDataFromFirestore();
+    await reloadMasterDataFromFirestore(true);
 
     addNotification({
       title: '💶 Cote Transfermarkt Actualizate',
@@ -580,7 +646,11 @@ export function useAdminDomain({
   };
 
   const deletePlayerGlobal = async (playerId: string): Promise<boolean> => {
-    setMasterPlayers((prev) => prev.filter((p) => p.id !== playerId));
+    setMasterPlayers((prev) => {
+      const next = prev.filter((p) => p.id !== playerId);
+      persistPlayersCatalogAsync(next);
+      return next;
+    });
     setUnifiedMarketItems((prev) => prev.filter((item) => item.playerId !== playerId));
     await deleteGlobalPlayer(playerId);
 

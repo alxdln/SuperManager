@@ -560,7 +560,7 @@ export const LiveMatchdayView: React.FC = () => {
           ) : (
             <div className="py-4 text-center text-xs text-slate-400">
               {!hasSportmonksToken
-                ? 'Tokenul SPORTMONKS_API_TOKEN nu este configurat pe server (adaugă-l în functions/.secret.local și repornește emulatoarele).'
+                ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
                 : isSyncingOverview
                 ? 'Se sincronizează programul oficial din Sportmonks...'
                 : 'Nu există niciun meci viitor programat în acest moment. Apasă „Sincronizează Sportmonks” pentru reîmprospătare.'}
@@ -805,7 +805,7 @@ export const LiveMatchdayView: React.FC = () => {
               </p>
               <p className="text-[11px] text-slate-400">
                 {!hasSportmonksToken
-                  ? 'Configurează SPORTMONKS_API_TOKEN în functions/.secret.local pentru sincronizarea meciurilor reale.'
+                  ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
                   : 'Apasă „Sincronizează Sportmonks” pentru a prelua programul etapei.'}
               </p>
             </div>
@@ -1022,7 +1022,7 @@ export const LiveMatchdayView: React.FC = () => {
           {standings.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
               {!hasSportmonksToken
-                ? 'Configurează SPORTMONKS_API_TOKEN în functions/.secret.local pentru a sincroniza clasamentul.'
+                ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
                 : 'Clasamentul SuperLigii nu este sincronizat încă.'}
             </div>
           ) : (
