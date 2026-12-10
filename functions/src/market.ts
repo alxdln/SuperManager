@@ -31,11 +31,17 @@ const db = () => getFirestore();
 const DEFAULT_MAX_SQUAD_SIZE = 16;
 
 export const FREE_AGENT_TARGETS_BY_POSITION: Record<'GK' | 'DEF' | 'MID' | 'FWD', number> = {
-  GK: 1,
-  DEF: 2,
-  MID: 2,
-  FWD: 2,
+  GK: 2,
+  DEF: 4,
+  MID: 4,
+  FWD: 4,
 };
+
+const TOTAL_FREE_AGENT_TARGET =
+  FREE_AGENT_TARGETS_BY_POSITION.GK +
+  FREE_AGENT_TARGETS_BY_POSITION.DEF +
+  FREE_AGENT_TARGETS_BY_POSITION.MID +
+  FREE_AGENT_TARGETS_BY_POSITION.FWD;
 
 export interface MarketBidHistoryEntry {
   bidderId: string;
@@ -180,7 +186,7 @@ function normalizeMarketPosition(raw: unknown): 'GK' | 'DEF' | 'MID' | 'FWD' {
 /**
  * Asigură că liga `leagueId` are cel puțin numărul țintă de listări active ale ligii
  * (`isLeagueListing: true`, ID `transfer_market/{leagueId}_{playerId}`) pentru fiecare poziție
- * (`GK: 1, DEF: 2, MID: 2, FWD: 2`), selectate din `all_players` activi care nu sunt în `owned_players`
+ * (`GK: 2, DEF: 4, MID: 4, FWD: 4`), selectate din `all_players` activi care nu sunt în `owned_players`
  * și nu sunt deja listați în acea ligă.
  */
 export async function ensureFreeAgentListings(
@@ -306,7 +312,6 @@ export async function ensureFreeAgentListings(
         }
 
         const mv = Math.max(25_000, Math.round(Number(pData.marketValue ?? chosen.marketValue) || 50_000));
-        const minAskingPrice = Math.round(mv * 1.3);
         const txNowMs =
           typeof options?.nowMs === 'number' && Number.isFinite(options.nowMs)
             ? options.nowMs
@@ -324,7 +329,7 @@ export async function ensureFreeAgentListings(
           currentBid: mv,
           highestBidderId: null,
           highestBidderName: null,
-          minAskingPrice,
+          minAskingPrice: null,
           leagueBaseOffer: mv,
           expiresAt: txNowMs + ttlMs,
           bidHistory: [],
@@ -644,7 +649,12 @@ export const placeMarketOffer = onCall<
     const playerDoc = playersMap.get(listing.playerId);
     const playerName = String(playerDoc?.name || listing.playerId);
 
-    const isClauseMet = Boolean(listing.minAskingPrice && offerAmount >= listing.minAskingPrice);
+    const isClauseMet = Boolean(
+      !listing.isLeagueListing &&
+        typeof listing.minAskingPrice === 'number' &&
+        listing.minAskingPrice > 0 &&
+        offerAmount >= listing.minAskingPrice
+    );
 
     if (isClauseMet) {
       const resultingBudget = buyerBudget - offerAmount;
@@ -2009,6 +2019,45 @@ export async function settleExpiredMarketAuctions(
     }
   }
 
+  const [allLeaguesSnap, activeLeagueListingsSnap] = await Promise.all([
+    firestore.collection('leagues').select().get(),
+    firestore.collection('transfer_market').where('isLeagueListing', '==', true).get(),
+  ]);
+
+  const activeCountByLeague = new Map<string, number>();
+  const legacyClauseRefs: FirebaseFirestore.DocumentReference[] = [];
+  const sanitizeIso = new Date(nowMs).toISOString();
+
+  activeLeagueListingsSnap.forEach((lDoc) => {
+    const lData = lDoc.data() || {};
+    const lgId = typeof lData.leagueId === 'string' ? lData.leagueId.trim() : '';
+    const isUnexpired =
+      lData.expiresAt === null || (typeof lData.expiresAt === 'number' && lData.expiresAt > nowMs);
+    if (lgId && isUnexpired) {
+      activeCountByLeague.set(lgId, (activeCountByLeague.get(lgId) || 0) + 1);
+    }
+    if (lData.minAskingPrice !== null && lData.minAskingPrice !== undefined) {
+      legacyClauseRefs.push(lDoc.ref);
+    }
+  });
+
+  if (legacyClauseRefs.length > 0) {
+    for (let i = 0; i < legacyClauseRefs.length; i += 400) {
+      const batch = firestore.batch();
+      for (const ref of legacyClauseRefs.slice(i, i + 400)) {
+        batch.set(ref, { minAskingPrice: null, updatedAt: sanitizeIso }, { merge: true });
+      }
+      await batch.commit();
+    }
+  }
+
+  allLeaguesSnap.forEach((lgDoc) => {
+    const count = activeCountByLeague.get(lgDoc.id) || 0;
+    if (count < TOTAL_FREE_AGENT_TARGET) {
+      affectedLeagues.add(lgDoc.id);
+    }
+  });
+
   for (const lgId of affectedLeagues) {
     await ensureFreeAgentListings(lgId, firestore);
   }
@@ -2311,7 +2360,15 @@ export async function runDynamicMarketValuationEngine(
           data: {
             currentBid: nextVal,
             leagueBaseOffer: nextVal,
-            minAskingPrice: Math.round(nextVal * 1.25),
+            minAskingPrice: null,
+            updatedAt: nowIso,
+          },
+        });
+      } else if (m.isLeagueListing === true && m.minAskingPrice !== null && m.minAskingPrice !== undefined) {
+        marketOps.push({
+          ref: docSnap.ref,
+          data: {
+            minAskingPrice: null,
             updatedAt: nowIso,
           },
         });

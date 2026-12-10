@@ -575,7 +575,7 @@ export const TransferMarketView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Two KPI Blocks: Oferta Curentă & Clauză Transfer Instant (€) */}
+                    {/* Two KPI Blocks: Oferta Curentă & Mod Transfer / Clauză Transfer Instant */}
                     <div className="grid grid-cols-2 gap-2.5 p-3 bg-slate-950/60 rounded-2xl border border-slate-800">
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-semibold block">
@@ -592,18 +592,33 @@ export const TransferMarketView: React.FC = () => {
                         )}
                       </div>
 
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold block">
-                          Clauză Transfer Instant (€)
-                        </span>
-                        <span className="text-base font-black font-mono text-emerald-400 block mt-0.5">
-                          {formatFullCurrency(item.minAskingPrice)}
-                        </span>
-                        <span className="text-[10px] text-emerald-300 block truncate mt-0.5 flex items-center gap-1 font-medium">
-                          <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span>Transfer instant la această sumă</span>
-                        </span>
-                      </div>
+                      {item.isLeagueListing || item.minAskingPrice === null ? (
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                            Mod Transfer
+                          </span>
+                          <span className="text-sm font-black text-indigo-300 block mt-0.5">
+                            Licitație Ligă
+                          </span>
+                          <span className="text-[10px] text-slate-300 block truncate mt-0.5 flex items-center gap-1 font-medium">
+                            <Clock className="w-3 h-3 text-indigo-400 shrink-0" />
+                            <span>Câștigă oferta maximă la expirare</span>
+                          </span>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                            Clauză Transfer Instant (€)
+                          </span>
+                          <span className="text-base font-black font-mono text-emerald-400 block mt-0.5">
+                            {formatFullCurrency(item.minAskingPrice)}
+                          </span>
+                          <span className="text-[10px] text-emerald-300 block truncate mt-0.5 flex items-center gap-1 font-medium">
+                            <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <span>Transfer instant la această sumă</span>
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Oferta Făcută de Manager cu buton "Retrage oferta" */}
@@ -630,7 +645,12 @@ export const TransferMarketView: React.FC = () => {
                                   {formatFullCurrency(myOff.amount)}
                                 </span>
                                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                                  Trimisă {myOff.time} · {myOff.amount >= item.minAskingPrice ? 'Clauză atinsă' : 'În așteptare'}
+                                  Trimisă {myOff.time} ·{' '}
+                                  {!item.isLeagueListing &&
+                                  item.minAskingPrice !== null &&
+                                  myOff.amount >= item.minAskingPrice
+                                    ? 'Clauză atinsă'
+                                    : 'În așteptare'}
                                 </span>
                               </div>
 
@@ -861,7 +881,7 @@ export const TransferMarketView: React.FC = () => {
                             Clauză Transfer Instant (€)
                           </span>
                           <span className="text-base font-black font-mono text-emerald-400 block mt-0.5">
-                            {formatFullCurrency(item.minAskingPrice)}
+                            {formatFullCurrency(item.minAskingPrice ?? item.currentBid)}
                           </span>
                           <span className="text-[10px] text-emerald-300 block mt-0.5">
                             Transfer instant la această sumă
@@ -894,7 +914,9 @@ export const TransferMarketView: React.FC = () => {
                                     <span className="font-mono font-bold text-amber-400 text-sm">
                                       {formatFullCurrency(offer.amount)}
                                     </span>
-                                    {offer.amount >= item.minAskingPrice && (
+                                    {!item.isLeagueListing &&
+                                      item.minAskingPrice !== null &&
+                                      offer.amount >= item.minAskingPrice && (
                                       <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold text-[9px]">
                                         Clauză depășită!
                                       </span>

@@ -457,7 +457,7 @@ export function useAdminDomain({
       currentBid: newP.marketValue,
       highestBidderId: null,
       highestBidderName: null,
-      minAskingPrice: Math.round(newP.marketValue * 1.25),
+      minAskingPrice: null,
       leagueBaseOffer: newP.marketValue,
       expiresAt: Date.now() + 1000 * 60 * 180,
       bidHistory: [],
@@ -537,7 +537,7 @@ export function useAdminDomain({
           return {
             ...item,
             leagueBaseOffer: updatedPlayer.marketValue,
-            minAskingPrice: Math.round(updatedPlayer.marketValue * 1.25),
+            minAskingPrice: item.isLeagueListing ? null : Math.round(updatedPlayer.marketValue * 1.25),
           };
         }
         return item;

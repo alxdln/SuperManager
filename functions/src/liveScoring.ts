@@ -4246,7 +4246,15 @@ export async function runTransfermarktMarketValuesSync(
         data: {
           currentBid: nextVal,
           leagueBaseOffer: nextVal,
-          minAskingPrice: Math.round(nextVal * 1.25),
+          minAskingPrice: null,
+          updatedAt: nowIso,
+        },
+      });
+    } else if (m.isLeagueListing === true && m.minAskingPrice !== null && m.minAskingPrice !== undefined) {
+      marketOps.push({
+        ref: docSnap.ref,
+        data: {
+          minAskingPrice: null,
           updatedAt: nowIso,
         },
       });

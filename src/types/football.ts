@@ -218,7 +218,7 @@ export interface UnifiedMarketItem {
   currentBid: number;
   highestBidderId: string | null;
   highestBidderName: string | null;
-  minAskingPrice: number; // if bid reaches this, transfer clause is triggered instantly
+  minAskingPrice: number | null; // null for league listings (auction-only); instant buyout clause for member listings
   leagueBaseOffer: number; // guaranteed league baseline offer for seller
   expiresAt: number | null; // null for member listings (stays until manager cancels), timestamp for league listings (24h-72h)
   bidHistory: BidEntry[];
