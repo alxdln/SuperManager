@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useRef } from 'react';
+import React, { createContext, useContext, useRef, useCallback } from 'react';
 import { FantasyContextType } from './types';
 import { useAuthDomain } from './domains/useAuthDomain';
 import { useAdminDomain } from './domains/useAdminDomain';
@@ -28,14 +28,14 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     boosterActive: false,
   });
 
-  const stableAddNotification = (notif: any) => addNotificationRef.current(notif);
-  const stableAddNewsArticle = (art: any) => addNewsArticleRef.current(art);
-  const stableSetUnifiedMarketItems = (val: any) => setUnifiedMarketItemsRef.current(val);
-  const stableSetLeagueSettings = (val: any) => setLeagueSettingsRef.current(val);
-  const stableSetAcceptedExtraMembers = (val: any) => setAcceptedExtraMembersRef.current(val);
-  const stableSetTransactions = (val: any) => setTransactionsRef.current(val);
-  const stableSetSquad = (val: any) => setSquadRef.current(val);
-  const getSquad = () => squadRef.current;
+  const stableAddNotification = useCallback((notif: any) => addNotificationRef.current(notif), []);
+  const stableAddNewsArticle = useCallback((art: any) => addNewsArticleRef.current(art), []);
+  const stableSetUnifiedMarketItems = useCallback((val: any) => setUnifiedMarketItemsRef.current(val), []);
+  const stableSetLeagueSettings = useCallback((val: any) => setLeagueSettingsRef.current(val), []);
+  const stableSetAcceptedExtraMembers = useCallback((val: any) => setAcceptedExtraMembersRef.current(val), []);
+  const stableSetTransactions = useCallback((val: any) => setTransactionsRef.current(val), []);
+  const stableSetSquad = useCallback((val: any) => setSquadRef.current(val), []);
+  const getSquad = useCallback(() => squadRef.current, []);
 
   // 1. Auth Domain
   const authDomain = useAuthDomain({
@@ -49,6 +49,8 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addNotification: stableAddNotification,
     addNewsArticle: stableAddNewsArticle,
     setUnifiedMarketItems: stableSetUnifiedMarketItems,
+    isAuthenticated: authDomain.isAuthenticated,
+    userId: authDomain.user.id,
   });
 
   // 3. Live Match Domain (Fixtures, Simulation, Demo Match, Sportmonks, admin FT finalization)
@@ -59,6 +61,8 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addNotification: stableAddNotification,
     setMasterPlayers: adminDomain.setMasterPlayers,
     isAdmin: authDomain.isAdmin,
+    isAuthenticated: authDomain.isAuthenticated,
+    userId: authDomain.user.id,
   });
 
   // 4. Squad Domain (Formations, starters, bench, captain, squad validation & points calculation)

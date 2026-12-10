@@ -33,8 +33,8 @@ export interface FantasyContextType {
   authInitError: string | null;
   retryAuthInit: () => Promise<void>;
   registerUserAccount: (accountData: { email: string; password?: string; name: string; teamName: string }) => Promise<{ success: boolean; message: string }>;
-  login: (email: string, pass: string) => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; message?: string }>;
-  loginWithProvider: (provider: 'apple' | 'google') => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; message?: string }>;
+  login: (email: string, pass: string) => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }>;
+  loginWithProvider: (provider: 'apple' | 'google') => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }>;
   logout: () => Promise<void> | void;
   updateUserTeamName: (newName: string) => void;
   updateUserAvatar: (avatarDataUrl: string) => Promise<{ success: boolean; message: string }>;

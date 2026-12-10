@@ -26,9 +26,17 @@ interface UseAdminDomainProps {
   addNotification: (notif: { title: string; message: string; type: 'transfer' | 'live_event' | 'reward' | 'injury' | 'auction' }) => void;
   addNewsArticle: (art: any) => void;
   setUnifiedMarketItems: React.Dispatch<React.SetStateAction<any[]>>;
+  isAuthenticated: boolean;
+  userId?: string;
 }
 
-export function useAdminDomain({ addNotification, addNewsArticle, setUnifiedMarketItems }: UseAdminDomainProps) {
+export function useAdminDomain({
+  addNotification,
+  addNewsArticle,
+  setUnifiedMarketItems,
+  isAuthenticated,
+  userId,
+}: UseAdminDomainProps) {
   // Clubs Master State
   const [clubs, setClubs] = useState<Club[]>(() => {
     const local = (() => {
@@ -307,10 +315,13 @@ export function useAdminDomain({ addNotification, addNewsArticle, setUnifiedMark
     }
   }, [setUnifiedMarketItems]);
 
-  // Sync global players and clubs from Firestore
+  // Sync global players and clubs from Firestore (DOAR după autentificare)
   useEffect(() => {
+    if (!isAuthenticated || !userId || userId === 'usr_guest') {
+      return;
+    }
     void reloadMasterDataFromFirestore();
-  }, [reloadMasterDataFromFirestore]);
+  }, [isAuthenticated, userId, reloadMasterDataFromFirestore]);
 
   const updateClub = async (updatedClub: Club): Promise<boolean> => {
     setClubs((prev) => prev.map((c) => (c.id === updatedClub.id ? updatedClub : c)));

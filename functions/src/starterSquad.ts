@@ -31,6 +31,8 @@ export interface PreparedStarterCatalog {
   allActivePlayerIds: Set<string>;
   listedPlayerIds: Set<string>;
   claimableLeagueListingIds: Set<string>;
+  deletedPlayerIds: Set<string>;
+  inactiveClubIds: Set<string>;
 }
 
 export interface GeneratedStarterSquadResult {
@@ -83,17 +85,62 @@ function normalizePosition(raw: unknown): ServerPlayerPosition {
   return 'MID';
 }
 
+export async function loadHiddenCatalogSets(
+  firestore: FirebaseFirestore.Firestore
+): Promise<{ deletedPlayerIds: Set<string>; inactiveClubIds: Set<string> }> {
+  const [deletedSnap, deletedSettingsSnap, clubsSnap] = await Promise.all([
+    firestore.collection('deleted_players').get(),
+    firestore.collection('app_settings').doc('deleted_players').get(),
+    firestore.collection('clubs').get(),
+  ]);
+
+  const deletedPlayerIds = new Set<string>();
+  deletedSnap.forEach((docSnap) => {
+    if (docSnap.id) deletedPlayerIds.add(docSnap.id);
+    const data = docSnap.data() || {};
+    if (typeof data.id === 'string' && data.id.trim()) {
+      deletedPlayerIds.add(data.id.trim());
+    }
+  });
+
+  if (deletedSettingsSnap.exists) {
+    const rawIds = deletedSettingsSnap.data()?.ids;
+    if (Array.isArray(rawIds)) {
+      rawIds.forEach((rawId) => {
+        if (typeof rawId === 'string' && rawId.trim()) {
+          deletedPlayerIds.add(rawId.trim());
+        }
+      });
+    }
+  }
+
+  const inactiveClubIds = new Set<string>();
+  clubsSnap.forEach((docSnap) => {
+    const data = docSnap.data() || {};
+    if (data.isActive === false) {
+      if (docSnap.id) inactiveClubIds.add(docSnap.id);
+      if (typeof data.id === 'string' && data.id.trim()) {
+        inactiveClubIds.add(data.id.trim());
+      }
+    }
+  });
+
+  return { deletedPlayerIds, inactiveClubIds };
+}
+
 export async function prepareStarterCatalogBeforeTx(
   firestore: FirebaseFirestore.Firestore,
   leagueId?: string
 ): Promise<PreparedStarterCatalog> {
-  const [playersSnap, marketSnap] = await Promise.all([
+  const [playersSnap, marketSnap, hiddenSets] = await Promise.all([
     firestore.collection('all_players').get(),
     leagueId
       ? firestore.collection('transfer_market').where('leagueId', '==', leagueId).get()
       : Promise.resolve(null),
+    loadHiddenCatalogSets(firestore),
   ]);
 
+  const { deletedPlayerIds, inactiveClubIds } = hiddenSets;
   const candidates: StarterCandidatePlayer[] = [];
   const allActivePlayerIds = new Set<string>();
 
@@ -103,11 +150,15 @@ export async function prepareStarterCatalogBeforeTx(
       return;
     }
     const id = docSnap.id;
+    const clubId = String(data.clubId || '').trim();
+    if (deletedPlayerIds.has(id) || (clubId.length > 0 && inactiveClubIds.has(clubId))) {
+      return;
+    }
     allActivePlayerIds.add(id);
     candidates.push({
       id,
       position: normalizePosition(data.position),
-      clubId: String(data.clubId || '').trim(),
+      clubId,
       marketValue: Math.max(0, Math.round(Number(data.marketValue) || 0)),
     });
   });
@@ -139,6 +190,8 @@ export async function prepareStarterCatalogBeforeTx(
     allActivePlayerIds,
     listedPlayerIds,
     claimableLeagueListingIds,
+    deletedPlayerIds,
+    inactiveClubIds,
   };
 }
 
@@ -420,7 +473,13 @@ export async function generateStarterSquadForLeagueInTx(
     }
 
     const pData = pSnap.data() || {};
-    if (pData.isActive === false || pData.status === 'inactive') {
+    const freshClubId = String(pData.clubId ?? fallbackPlayer.clubId ?? '').trim();
+    if (
+      pData.isActive === false ||
+      pData.status === 'inactive' ||
+      catalog.deletedPlayerIds.has(fallbackPlayer.id) ||
+      (freshClubId.length > 0 && catalog.inactiveClubIds.has(freshClubId))
+    ) {
       throw new HttpsError(
         'aborted',
         `Jucătorul ${fallbackPlayer.id} a fost dezactivat; reîncearcă.`

@@ -23,15 +23,21 @@ import {
   Clock,
   RefreshCw,
   AlertTriangle,
+  LogOut,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface GameAuthAndOnboardingFlowProps {
   onComplete: () => void;
+  onStartReveal?: () => void;
   onCreatorLogin?: () => void;
 }
 
-export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps> = ({ onComplete, onCreatorLogin }) => {
+export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps> = ({
+  onComplete,
+  onStartReveal,
+  onCreatorLogin,
+}) => {
   const {
     user,
     setUser,
@@ -105,22 +111,27 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
       setApprovalErrorMessage(
         'Cererea ta de aderare a fost respinsă. Poți introduce un alt cod de ligă sau crea propria ligă.'
       );
-    } else if (prev === 'pending_approval' && curr === 'active' && step === 2 && !user.starterPackClaimed) {
+    } else if (prev === 'pending_approval' && curr === 'active' && step === 2) {
       setIsChangingLeagueCode(false);
+      onStartReveal?.();
       setStep(4);
     }
     prevLeagueStatusRef.current = curr;
-  }, [user.leagueStatus, user.starterPackClaimed, step]);
+  }, [user.leagueStatus, step, onStartReveal]);
 
   const [starterSquadSeed, setStarterSquadSeed] = useState<Player[] | null>(null);
   const [starterAllocating, setStarterAllocating] = useState(false);
   const [starterAllocError, setStarterAllocError] = useState<string | null>(null);
   const starterRequestedRef = useRef(false);
 
+  useEffect(() => {
+    setStarterSquadSeed(null);
+    setStarterAllocError(null);
+    setStarterAllocating(false);
+    starterRequestedRef.current = false;
+  }, [user.id]);
+
   const allocatedPlayersFromSquad = useMemo(() => {
-    if (starterSquadSeed && starterSquadSeed.length > 0) {
-      return starterSquadSeed;
-    }
     const ids = Array.from(
       new Set([
         ...(Object.values(squad.startingSlots).filter(Boolean) as string[]),
@@ -128,14 +139,28 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
       ])
     );
     const pMap = new Map(players.map((p) => [p.id, p]));
-    return ids.map((id) => pMap.get(id)).filter((p): p is Player => Boolean(p));
+    const mappedFromSquad = ids.map((id) => pMap.get(id)).filter((p): p is Player => Boolean(p));
+
+    if (mappedFromSquad.length > 0 && mappedFromSquad.length >= (starterSquadSeed?.length || 0)) {
+      return mappedFromSquad;
+    }
+    if (starterSquadSeed && starterSquadSeed.length > 0) {
+      return starterSquadSeed;
+    }
+    return mappedFromSquad;
   }, [starterSquadSeed, squad, players]);
 
   useEffect(() => {
-    if (step !== 4 || allocatedPlayersFromSquad.length > 0 || starterRequestedRef.current) {
+    if (
+      step !== 4 ||
+      user.starterPackClaimed ||
+      allocatedPlayersFromSquad.length > 0 ||
+      starterRequestedRef.current
+    ) {
       return;
     }
     starterRequestedRef.current = true;
+    onStartReveal?.();
     setStarterAllocating(true);
     setStarterAllocError(null);
     allocateStarterSquad()
@@ -151,7 +176,7 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
       .finally(() => {
         setStarterAllocating(false);
       });
-  }, [step, allocatedPlayersFromSquad.length, allocateStarterSquad]);
+  }, [step, user.starterPackClaimed, allocatedPlayersFromSquad.length, allocateStarterSquad, onStartReveal]);
 
   // Step 1: Auth form state
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
@@ -246,6 +271,11 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
             setStep(2);
             return;
           }
+          if (res.starterPackClaimed === false) {
+            onStartReveal?.();
+            setStep(4);
+            return;
+          }
           // After login, immediately proceed to the dashboard / club page
           onComplete();
         } else {
@@ -279,8 +309,13 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
           }
           return;
         }
-        if (!res.hasLeague) {
+        if (!res.hasLeague || res.isPendingApproval) {
           setStep(2);
+          return;
+        }
+        if (res.starterPackClaimed === false) {
+          onStartReveal?.();
+          setStep(4);
           return;
         }
         onComplete();
@@ -374,11 +409,8 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
         }));
         setIsChangingLeagueCode(false);
         confetti({ particleCount: 50, spread: 70, origin: { y: 0.6 } });
-        if (liveUser.starterPackClaimed) {
-          onComplete();
-        } else {
-          setStep(4);
-        }
+        onStartReveal?.();
+        setStep(4);
       } else if (!liveUser.leagueId || liveUser.leagueStatus === 'none') {
         setUser((prev) => ({
           ...prev,
@@ -426,7 +458,11 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
           <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
             <RefreshCw className={`w-7 h-7 text-emerald-400 ${starterAllocating ? 'animate-spin' : ''}`} />
           </div>
-          <h2 className="text-lg font-black">Se generează lotul tău de debut pe server...</h2>
+          <h2 className="text-lg font-black">
+            {user.starterPackClaimed && !starterAllocating
+              ? 'Se încarcă lotul tău de debut...'
+              : 'Se generează lotul tău de debut pe server...'}
+          </h2>
           {starterAllocError && (
             <div className="space-y-3 max-w-sm">
               <p className="text-xs text-rose-400">{starterAllocError}</p>
@@ -796,6 +832,17 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
                   Introdu alt cod de ligă
                 </button>
               </div>
+
+              <div className="pt-2 border-t border-slate-800/80 text-center">
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  className="inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Deconectare / Schimbă contul</span>
+                </button>
+              </div>
             </div>
           ) : (
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
@@ -958,6 +1005,17 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
+
+            <div className="pt-2 border-t border-slate-800/80 text-center">
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Deconectare / Schimbă contul</span>
+              </button>
+            </div>
           </div>
           )
         )}
@@ -1020,7 +1078,10 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
             {/* Continue to Starter Squad Allocation (Step 4) */}
             <button
               type="button"
-              onClick={() => setStep(4)}
+              onClick={() => {
+                onStartReveal?.();
+                setStep(4);
+              }}
               className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/25 active:scale-95 transition-all mt-4"
             >
               <span>Pasul Următor: Primire Lot de Debut (11 Jucători)</span>

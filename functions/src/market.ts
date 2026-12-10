@@ -22,7 +22,7 @@ import {
   validateBuyerEligibility,
   validateSellerCanRelease,
 } from './ownership.js';
-import { createSeededRandom, type RandomFn } from './starterSquad.js';
+import { createSeededRandom, loadHiddenCatalogSets, type RandomFn } from './starterSquad.js';
 
 export { createSeededRandom, type RandomFn };
 
@@ -196,16 +196,18 @@ export async function ensureFreeAgentListings(
   const leagueSnap = await firestore.collection('leagues').doc(cleanLeagueId).get();
   if (!leagueSnap.exists) return { createdCount: 0, createdPlayerIds: [] };
 
-  const [playersSnap, ownedSnap, leagueMarketSnap] = await Promise.all([
+  const [playersSnap, ownedSnap, leagueMarketSnap, hiddenSets] = await Promise.all([
     firestore.collection('all_players').get(),
     ownedPlayersCollection(firestore, cleanLeagueId).get(),
     firestore.collection('transfer_market').where('leagueId', '==', cleanLeagueId).get(),
+    loadHiddenCatalogSets(firestore),
   ]);
 
   if (playersSnap.empty) {
     return { createdCount: 0, createdPlayerIds: [] };
   }
 
+  const { deletedPlayerIds, inactiveClubIds } = hiddenSets;
   const ownedIds = new Set<string>();
   ownedSnap.forEach((d) => ownedIds.add(d.id));
 
@@ -227,6 +229,10 @@ export async function ensureFreeAgentListings(
   playersSnap.forEach((docSnap) => {
     const data = docSnap.data() || {};
     if (data.isActive === false || data.status === 'inactive') return;
+    const clubId = String(data.clubId || '').trim();
+    if (deletedPlayerIds.has(docSnap.id) || (clubId.length > 0 && inactiveClubIds.has(clubId))) {
+      return;
+    }
     const mv = Math.round(Number(data.marketValue) || 0);
     if (mv <= 0) return;
     playerDataById.set(docSnap.id, {

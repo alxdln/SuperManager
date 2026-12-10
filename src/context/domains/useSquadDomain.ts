@@ -104,12 +104,21 @@ export function useSquadDomain({
     };
   }, []);
 
+const countSquadOwnedPlayers = (sq: SquadState): number => {
+  const starters = sq?.startingSlots
+    ? Object.values(sq.startingSlots).filter((v): v is string => Boolean(v))
+    : [];
+  const bench = Array.isArray(sq?.benchPlayerIds) ? sq.benchPlayerIds.filter(Boolean) : [];
+  return new Set([...starters, ...bench]).size;
+};
+
   const [squad, setSquad] = useState<SquadState>(EMPTY_SQUAD);
   const lastConfirmedServerSquadRef = useRef<SquadState>(EMPTY_SQUAD);
   const pendingLineupSquadRef = useRef<SquadState | null>(null);
   const lineupDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLineupSaveInFlightRef = useRef<boolean>(false);
   const isSavingStarterSquadRef = useRef<boolean>(false);
+  const starterAutoHealAttemptedUidRef = useRef<string | null>(null);
   const playersRef = useRef<Player[]>(players);
   playersRef.current = players;
   const starterPackClaimedRef = useRef<boolean>(Boolean(user.starterPackClaimed));
@@ -199,9 +208,13 @@ export function useSquadDomain({
     isLineupSaveInFlightRef.current = false;
 
     if (!user.id || !auth.currentUser) {
+      starterAutoHealAttemptedUidRef.current = null;
       lastConfirmedServerSquadRef.current = EMPTY_SQUAD;
       setSquad(EMPTY_SQUAD);
       return;
+    }
+    if (starterAutoHealAttemptedUidRef.current && starterAutoHealAttemptedUidRef.current !== user.id) {
+      starterAutoHealAttemptedUidRef.current = null;
     }
 
     // Cache strict de afisare la pornire (suprascris imediat de snapshot-ul serverului)
@@ -266,8 +279,12 @@ export function useSquadDomain({
           totalOwnedCount === 0 &&
           starterPackClaimedRef.current &&
           Boolean(leagueIdRef.current) &&
-          leagueStatusRef.current !== 'pending_approval'
+          leagueStatusRef.current !== 'pending_approval' &&
+          !isSavingStarterSquadRef.current &&
+          countSquadOwnedPlayers(lastConfirmedServerSquadRef.current) === 0 &&
+          starterAutoHealAttemptedUidRef.current !== user.id
         ) {
+          starterAutoHealAttemptedUidRef.current = user.id;
           isSavingStarterSquadRef.current = true;
           saveStarterSquadServer()
             .then((res) => {
@@ -288,9 +305,13 @@ export function useSquadDomain({
             })
             .catch((err: any) => {
               setSquad(lastConfirmedServerSquadRef.current);
+              const msg = String(err?.message || '');
+              if (err?.code === 'functions/failed-precondition' || /Lotul există deja/i.test(msg)) {
+                return;
+              }
               addNotification({
                 title: 'Eroare la alocarea lotului',
-                message: err?.message || 'Nu s-a putut repara lotul gol pe server.',
+                message: msg || 'Nu s-a putut repara lotul gol pe server.',
                 type: 'injury',
               });
             })
@@ -518,6 +539,10 @@ export function useSquadDomain({
   const allocateStarterSquad = useCallback(async (): Promise<Player[]> => {
     if (!auth.currentUser) return [];
 
+    const activeUid = auth.currentUser?.uid || user.id;
+    if (activeUid) {
+      starterAutoHealAttemptedUidRef.current = activeUid;
+    }
     isSavingStarterSquadRef.current = true;
     try {
       const res = await saveStarterSquadServer();
@@ -532,7 +557,6 @@ export function useSquadDomain({
       setSquad(sanitized);
       lastConfirmedServerSquadRef.current = sanitized;
 
-      const activeUid = auth.currentUser?.uid || user.id;
       if (activeUid) {
         try {
           localStorage.setItem(`${STORAGE_KEY}_squad_${activeUid}`, JSON.stringify(sanitized));
@@ -569,9 +593,13 @@ export function useSquadDomain({
       );
       return orderedIds.map((id) => playerMap.get(id)).filter((p): p is Player => Boolean(p));
     } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (err?.code !== 'functions/failed-precondition' && !/Lotul există deja/i.test(msg)) {
+        starterAutoHealAttemptedUidRef.current = null;
+      }
       addNotification({
         title: 'Alocare lot eșuată',
-        message: err?.message || 'Nu s-a putut genera lotul de debut pe server.',
+        message: msg || 'Nu s-a putut genera lotul de debut pe server.',
         type: 'injury',
       });
       throw err;

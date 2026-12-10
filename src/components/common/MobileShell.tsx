@@ -57,6 +57,15 @@ export const MobileShell: React.FC = () => {
   const [showAdminDashboard, setShowAdminDashboard] = useState(false);
   const [adminInitialTab, setAdminInitialTab] = useState<'addPlayer' | 'managePlayers' | 'leagueSettings' | 'databaseAndApis'>('databaseAndApis');
   const [isCreatorMode, setIsCreatorMode] = useState(false);
+  const [onboardingInProgress, setOnboardingInProgress] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setOnboardingInProgress(false);
+    } else if (!user.starterPackClaimed) {
+      setOnboardingInProgress(true);
+    }
+  }, [isAuthenticated, user.starterPackClaimed]);
 
   const handleFinishSplash = React.useCallback(() => setShowSplash(false), []);
 
@@ -70,11 +79,15 @@ export const MobileShell: React.FC = () => {
     return <CreatorDashboardView onExit={() => setIsCreatorMode(false)} />;
   }
 
-  // If user is not logged in or has not finished onboarding (including 11-player starter squad allocation)
-  if (!isAuthenticated || !user.starterPackClaimed) {
+  // If user is not logged in or has not finished onboarding (including 11-player starter squad reveal)
+  if (!isAuthenticated || !user.starterPackClaimed || onboardingInProgress) {
     return (
       <GameAuthAndOnboardingFlow
-        onComplete={() => setActiveTab('club')}
+        onStartReveal={() => setOnboardingInProgress(true)}
+        onComplete={() => {
+          setOnboardingInProgress(false);
+          setActiveTab('club');
+        }}
         onCreatorLogin={() => setIsCreatorMode(true)}
       />
     );

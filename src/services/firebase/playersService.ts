@@ -344,33 +344,30 @@ export async function deleteGlobalPlayer(playerId: string): Promise<boolean> {
   return true;
 }
 
-// Fetch all deleted player IDs from Firestore & LocalStorage
+// Fetch all deleted player IDs from Firestore (fallback to LocalStorage only if Firestore fails)
 export async function loadFirestoreDeletedPlayerIds(): Promise<string[]> {
   const idsSet = new Set<string>();
+  let firestoreSucceeded = false;
 
-  // 1. Check LocalStorage first for instant responsiveness
-  try {
-    const local: string[] = JSON.parse(localStorage.getItem('supermanager_deleted_player_ids') || '[]');
-    local.forEach((id) => idsSet.add(id));
-  } catch (e) {
-    /* ignore */
-  }
-
-  // 2. Fetch aggregate doc app_settings/deleted_players
+  // 1. Fetch aggregate doc app_settings/deleted_players
   try {
     const settingsRef = doc(db, 'app_settings', 'deleted_players');
     const snap = await getDoc(settingsRef);
+    firestoreSucceeded = true;
     if (snap.exists()) {
       const ids: string[] = snap.data().ids || [];
-      ids.forEach((id) => idsSet.add(id));
+      ids.forEach((id) => {
+        if (id) idsSet.add(id);
+      });
     }
   } catch (e) {
     /* ignore */
   }
 
-  // 3. Query collection deleted_players
+  // 2. Query collection deleted_players
   try {
     const colSnap = await getDocs(collection(db, 'deleted_players'));
+    firestoreSucceeded = true;
     colSnap.forEach((d) => {
       if (d.id) idsSet.add(d.id);
       const data = d.data();
@@ -380,11 +377,24 @@ export async function loadFirestoreDeletedPlayerIds(): Promise<string[]> {
     /* ignore */
   }
 
+  if (!firestoreSucceeded) {
+    try {
+      const local: string[] = JSON.parse(localStorage.getItem('supermanager_deleted_player_ids') || '[]');
+      local.forEach((id) => {
+        if (id) idsSet.add(id);
+      });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   const result = Array.from(idsSet);
-  try {
-    localStorage.setItem('supermanager_deleted_player_ids', JSON.stringify(result));
-  } catch (e) {
-    /* ignore */
+  if (firestoreSucceeded) {
+    try {
+      localStorage.setItem('supermanager_deleted_player_ids', JSON.stringify(result));
+    } catch (e) {
+      /* ignore */
+    }
   }
 
   return result;

@@ -5218,6 +5218,145 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       const autoLeagueSnap = await getDoc(doc(clientDb, 'leagues', 'lg_superliga_official_2026'));
       assert.equal(autoLeagueSnap.exists(), false);
     });
+
+    it('POZITIV: prepareStarterCatalogBeforeTx, saveStarterSquad si ensureFreeAgentListings exclud jucatorii din deleted_players si cluburile cu isActive: false', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const marketMod: any = await import(new URL('../../functions/lib/market.js', import.meta.url).href);
+      const starterMod: any = await import(new URL('../../functions/lib/starterSquad.js', import.meta.url).href);
+
+      const adminDb = indexMod.adminDb;
+      const { ensureFreeAgentListings } = marketMod;
+      const { prepareStarterCatalogBeforeTx, createSeededRandom } = starterMod;
+
+      const tag = `hid_${Date.now()}`;
+      const inactiveClubId = `cl_inactive_${tag}`;
+      const activeClubId = `cl_active_${tag}`;
+      const delDocPlayerId = `p_del_doc_${tag}`;
+      const delSettingPlayerId = `p_del_set_${tag}`;
+      const inactiveClubPlayerId = `p_inact_cl_${tag}`;
+      const activePlayerId = `p_act_ok_${tag}`;
+
+      try {
+        await adminDb.collection('clubs').doc(inactiveClubId).set({
+          id: inactiveClubId,
+          name: 'Club Inactiv Test',
+          shortName: 'INA',
+          isActive: false,
+        });
+        await adminDb.collection('clubs').doc(activeClubId).set({
+          id: activeClubId,
+          name: 'Club Activ Test',
+          shortName: 'ACT',
+          isActive: true,
+        });
+
+        await Promise.all([
+          adminDb.collection('all_players').doc(delDocPlayerId).set({
+            id: delDocPlayerId,
+            name: 'Deleted Doc Player',
+            clubId: activeClubId,
+            position: 'MID',
+            marketValue: 900_000,
+            isActive: true,
+          }),
+          adminDb.collection('all_players').doc(delSettingPlayerId).set({
+            id: delSettingPlayerId,
+            name: 'Deleted Setting Player',
+            clubId: activeClubId,
+            position: 'FWD',
+            marketValue: 950_000,
+            isActive: true,
+          }),
+          adminDb.collection('all_players').doc(inactiveClubPlayerId).set({
+            id: inactiveClubPlayerId,
+            name: 'Inactive Club Player',
+            clubId: inactiveClubId,
+            position: 'DEF',
+            marketValue: 850_000,
+            isActive: true,
+          }),
+          adminDb.collection('all_players').doc(activePlayerId).set({
+            id: activePlayerId,
+            name: 'Active Valid Player',
+            clubId: activeClubId,
+            position: 'GK',
+            marketValue: 800_000,
+            isActive: true,
+          }),
+        ]);
+
+        await adminDb.collection('deleted_players').doc(delDocPlayerId).set({
+          id: delDocPlayerId,
+          deletedAt: new Date().toISOString(),
+        });
+        await adminDb.collection('app_settings').doc('deleted_players').set({
+          ids: [delSettingPlayerId],
+          updatedAt: new Date().toISOString(),
+        });
+
+        const catalog = await prepareStarterCatalogBeforeTx(adminDb);
+        assert.equal(catalog.allActivePlayerIds.has(delDocPlayerId), false);
+        assert.equal(catalog.allActivePlayerIds.has(delSettingPlayerId), false);
+        assert.equal(catalog.allActivePlayerIds.has(inactiveClubPlayerId), false);
+        assert.equal(catalog.allActivePlayerIds.has(activePlayerId), true);
+
+        const hiddenIds = new Set([delDocPlayerId, delSettingPlayerId, inactiveClubPlayerId]);
+        assert.equal(catalog.candidates.some((c: any) => hiddenIds.has(c.id)), false);
+
+        // End-to-end: creaza liga + salveaza lotul + verifica transfer_market
+        const pass = 'Parola123!';
+        const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+        const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
+        const saveStarterFn = httpsCallable<any, any>(clientFunctions, 'saveStarterSquad');
+
+        const cred = await createUserWithEmailAndPassword(clientAuth, `${tag}@supermanager.ro`, pass);
+        await initUserFn({ name: 'Parity User', teamName: 'Parity FC' });
+        const lgRes = await createLeagueFn({
+          name: 'Liga Paritate Catalog',
+          startingBudget: 5_000_000,
+          maxSameClubPlayers: 3,
+        });
+        const lgId = lgRes.data.league.id;
+
+        const starterRes = await saveStarterFn({});
+        assert.equal(starterRes.data.ok, true);
+        const ownedIds = [
+          ...Object.values(starterRes.data.startingSlots || {}).filter(Boolean),
+          ...(starterRes.data.benchPlayerIds || []),
+        ] as string[];
+        assert.equal(ownedIds.length, 11);
+        for (const pId of ownedIds) {
+          assert.equal(hiddenIds.has(pId), false, `Jucatorul ascuns ${pId} nu trebuie alocat in lot`);
+        }
+
+        await ensureFreeAgentListings(lgId, adminDb, { rng: createSeededRandom(777) });
+        const marketSnap = await adminDb
+          .collection('transfer_market')
+          .where('leagueId', '==', lgId)
+          .get();
+        marketSnap.forEach((docSnap: any) => {
+          const pId = String(docSnap.data()?.playerId || '');
+          assert.equal(hiddenIds.has(pId), false, `Jucatorul ascuns ${pId} nu trebuie listat ca liber`);
+        });
+
+        await signOut(clientAuth);
+        void cred;
+      } finally {
+        await Promise.allSettled([
+          adminDb.collection('deleted_players').doc(delDocPlayerId).delete(),
+          adminDb.collection('app_settings').doc('deleted_players').delete(),
+          adminDb.collection('clubs').doc(inactiveClubId).delete(),
+          adminDb.collection('clubs').doc(activeClubId).delete(),
+          adminDb.collection('all_players').doc(delDocPlayerId).delete(),
+          adminDb.collection('all_players').doc(delSettingPlayerId).delete(),
+          adminDb.collection('all_players').doc(inactiveClubPlayerId).delete(),
+          adminDb.collection('all_players').doc(activePlayerId).delete(),
+        ]);
+      }
+    });
   });
 });
 

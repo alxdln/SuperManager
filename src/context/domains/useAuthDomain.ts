@@ -237,7 +237,7 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
   const login = async (
     email: string,
     pass: string
-  ): Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; message?: string }> => {
+  ): Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }> => {
     try {
       const cleanEmail = email.trim().toLowerCase();
       const cleanPass = pass.trim();
@@ -319,6 +319,7 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
         hasLeague: hasActiveLeague,
         isCreator: isUserAdmin,
         isPendingApproval: isPending,
+        starterPackClaimed: isStarterPackClaimed,
       };
     } catch (err) {
       console.error('Login error:', err);
@@ -328,7 +329,7 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
 
   const loginWithProvider = async (
     provider: 'apple' | 'google'
-  ): Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; message?: string }> => {
+  ): Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }> => {
     try {
       const res = provider === 'google' ? await signInWithGooglePopup() : await signInWithApplePopup();
       if (res.success && res.user) {
@@ -382,6 +383,8 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
           success: true,
           hasLeague: hasActiveLeague,
           isCreator: isUserAdmin,
+          isPendingApproval: stored.leagueStatus === 'pending_approval',
+          starterPackClaimed: isStarterPackClaimed,
         };
       }
       return { success: false, hasLeague: false, message: res.error || 'Eroare la autentificare.' };

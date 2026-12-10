@@ -33,6 +33,8 @@ interface UseLiveDomainProps {
   addNotification: (notif: { title: string; message: string; type: 'transfer' | 'live_event' | 'reward' | 'injury' | 'auction' }) => void;
   setMasterPlayers: React.Dispatch<React.SetStateAction<Player[]>>;
   isAdmin: boolean;
+  isAuthenticated: boolean;
+  userId?: string;
 }
 
 export function useLiveDomain({
@@ -42,6 +44,8 @@ export function useLiveDomain({
   addNotification,
   setMasterPlayers,
   isAdmin,
+  isAuthenticated,
+  userId,
 }: UseLiveDomainProps) {
   // Fixtures (populat exclusiv din Sportmonks / Firestore `live_matches/superliga_overview`)
   const [fixtures, setFixtures] = useState<Fixture[]>(() => {
@@ -96,10 +100,14 @@ export function useLiveDomain({
   >([]);
 
   useEffect(() => {
+    if (!isAuthenticated || !auth.currentUser) {
+      setFinalizedMatchIds([]);
+      return;
+    }
     MatchFinalizerService.loadFinalizedMatchIds().then((ids) => {
       setFinalizedMatchIds(ids);
     });
-  }, []);
+  }, [isAuthenticated, userId]);
 
   const [testFixturesEnabled, setTestFixturesEnabled] = useState<boolean>(() => {
     return typeof window !== 'undefined' && localStorage.getItem('supermanager_force_test_fixtures') === 'true';
