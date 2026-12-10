@@ -58,6 +58,21 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
     return 2;
   });
 
+  // Advance automatically from Step 1 when Firebase Auth restores or completes session asynchronously
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setStep(1);
+      return;
+    }
+    if (step === 1) {
+      if (!user.leagueId || user.leagueStatus === 'none' || user.leagueStatus === 'pending_approval') {
+        setStep(2);
+      } else if (!user.starterPackClaimed) {
+        setStep(4);
+      }
+    }
+  }, [isAuthenticated, step, user.leagueId, user.leagueStatus, user.starterPackClaimed]);
+
   // Step 2: League mode state
   const [leagueMode, setLeagueMode] = useState<'create' | 'join'>('create');
   const [virtualLeagueName, setVirtualLeagueName] = useState('Liga Prietenilor Superliga');
@@ -217,6 +232,9 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
         const res = await login(email, password);
         if (res.success) {
           if (res.isCreator) {
+            if (!res.hasLeague || res.isPendingApproval) {
+              setStep(2);
+            }
             if (onCreatorLogin) {
               onCreatorLogin();
             } else {
@@ -251,6 +269,9 @@ export const GameAuthAndOnboardingFlow: React.FC<GameAuthAndOnboardingFlowProps>
       if (res.success) {
         confetti({ particleCount: 40, spread: 70, origin: { y: 0.6 } });
         if (res.isCreator) {
+          if (!res.hasLeague) {
+            setStep(2);
+          }
           if (onCreatorLogin) {
             onCreatorLogin();
           } else {

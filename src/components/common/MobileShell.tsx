@@ -65,22 +65,19 @@ export const MobileShell: React.FC = () => {
     return <SplashScreen onFinish={handleFinishSplash} />;
   }
 
+  // Creator OS mode for verified admins (checked before starterPackClaimed so admins are not trapped on Step 1)
+  if (isAuthenticated && isCreatorMode && isAdmin) {
+    return <CreatorDashboardView onExit={() => setIsCreatorMode(false)} />;
+  }
+
   // If user is not logged in or has not finished onboarding (including 11-player starter squad allocation)
   if (!isAuthenticated || !user.starterPackClaimed) {
     return (
       <GameAuthAndOnboardingFlow
         onComplete={() => setActiveTab('club')}
-        onCreatorLogin={() => {
-          if (isAdmin) {
-            setIsCreatorMode(true);
-          }
-        }}
+        onCreatorLogin={() => setIsCreatorMode(true)}
       />
     );
-  }
-
-  if (isCreatorMode && isAdmin) {
-    return <CreatorDashboardView onExit={() => setIsCreatorMode(false)} />;
   }
 
   return (
