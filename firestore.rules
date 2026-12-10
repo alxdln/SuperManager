@@ -1,0 +1,182 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isLeagueOwner(leagueId) {
+      return isSignedIn() &&
+        leagueId is string &&
+        leagueId.size() > 0 &&
+        exists(/databases/$(database)/documents/leagues/$(leagueId)) &&
+        get(/databases/$(database)/documents/leagues/$(leagueId)).data.get('creatorId', '') == request.auth.uid;
+    }
+
+    // Admins registry: fiecare utilizator isi poate verifica doar propriul UID; scriere interzisa din client
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Users collection:
+    // - read: proprietarul sau un admin
+    // - create: doar proprietarul, strict cu campuri de profil (fara buget, membership, lot, etc.)
+    // - update: doar proprietarul, strict pe campurile editabile de profil (folosind diff().affectedKeys())
+    // - delete: interzis din client (doar prin Cloud Functions)
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isOwner(userId) &&
+        request.resource.data.keys().hasOnly([
+          'id',
+          'email',
+          'name',
+          'teamName',
+          'avatar',
+          'favoriteClubId',
+          'createdAt'
+        ]) &&
+        request.resource.data.get('id', userId) == userId;
+
+      allow update: if isOwner(userId) &&
+        resource != null &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name',
+          'teamName',
+          'avatar',
+          'favoriteClubId'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Colectii gestionate exclusiv prin Cloud Functions (scriere interzisa din client)
+    match /transfer_market/{itemId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /squads/{userId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /leagues/{leagueId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+
+      match /owned_players/{playerId} {
+        allow read: if isSignedIn();
+        allow write: if false;
+      }
+    }
+
+    match /league_members/{memberId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /live_matches/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /gameweek_scores/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /finalized_matches/{matchId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /fixture_player_stats/{fixtureId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /gameweek_results/{gwId}/{document=**} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /gameweek_lineups/{gwId}/{document=**} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Transactions: citire doar proprietarul tranzactiei sau admin; scriere doar prin Cloud Functions
+    match /transactions/{txId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (resource != null && resource.data.get('userId', '') == request.auth.uid)
+      );
+      allow write: if false;
+    }
+
+    // League join requests: citire doar solicitantul, proprietarul ligii sau admin; scriere doar prin Cloud Functions
+    match /league_requests/{requestId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (
+          resource.data.get('userId', '') == request.auth.uid ||
+          isLeagueOwner(resource.data.get('leagueId', ''))
+        ))
+      );
+      allow write: if false;
+    }
+
+    // League news: citire pentru utilizatori autentificati; creare doar proprietarul ligii sau admin; fara editare/stergere
+    match /league_news/{newsId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        isAdmin() ||
+        isLeagueOwner(request.resource.data.get('leagueId', ''))
+      );
+      allow update, delete: if false;
+    }
+
+    // Date master: citire pentru utilizatori autentificati, scriere doar pentru admini
+    match /clubs/{clubId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /all_players/{playerId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /custom_players/{playerId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /deleted_players/{playerId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /app_settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

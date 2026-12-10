@@ -1,0 +1,22 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "runtime": "nodejs24"
+    }
+  ],
+  "emulators": {
+    "auth": { "port": 9199 },
+    "functions": { "port": 5101 },
+    "firestore": { "port": 8180, "websocketPort": 9151 },
+    "ui": { "enabled": false },
+    "hub": { "port": 4401 },
+    "logging": { "port": 4501 },
+    "singleProjectMode": true
+  }
+}

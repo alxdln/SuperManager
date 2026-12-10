@@ -1,0 +1,2367 @@
+import { Club, Player, TacticalFormation } from '../types/football';
+import { FORMATIONS } from './formations';
+
+/**
+ * Mapare directă și sigură a identificatorilor fotbaliștilor Corvinul Hunedoara
+ * la ID-urile oficiale Sportmonks v3 din meciul live FCSB vs Corvinul (#19729649)
+ */
+export const CORVINUL_SPORTMONKS_PLAYER_MAP: Record<string, number> = {
+  // Titulari
+  sl_p_corvinul_lefter_12: 37701089,       // Costel Adrian Frănculescu (GK)
+  sl_p_corvinul_fincob_13b1: 37594634,     // Flavius Iacob (DEF)
+  sl_p_corvinul_manolache_30: 25922141,    // Antoniu Manolache (DEF)
+  sl_p_corvinul_mivancevic_5b2: 5283589,   // Mihajlo Ivančević (DEF)
+  sl_p_corvinul_aneacsa_10a1: 58541,       // Alexandru Neacșa (MID/DEF)
+  sl_p_corvinul_cararus_23: 436796,        // Ion Cărăruș (MID)
+  sl_p_corvinul_albu_8: 10274958,          // Dragoș Albu (MID)
+  sl_p_corvinul_eyeboah_11b3: 37580629,    // Emmanuel Yeboah (MID/FWD)
+  sl_p_corvinul_pirvulescu_19: 166570,     // Daniel Pîrvulescu (MID/FWD)
+  sl_p_corvinul_fabry_22: 182268,          // Andrej Fabry (MID/FWD - Gol 41'!)
+  sl_p_corvinul_gillard_32: 37560816,      // Ángel Gillard (FWD)
+
+  // Rezerve & Lot extins
+  sl_p_corvinul_csandu_1c3: 37577047,      // Codruț Sandu (GK)
+  sl_p_corvinul_abualnadi_5: 32012833,     // Mohammad Abualnadi (DEF)
+  sl_p_corvinul_roger_11: 223541,          // Roger Junio (MID - Pasă Gol 41'!)
+  sl_p_corvinul_hrezdac_97: 24445569,      // Denis Hrezdac (MID)
+  sl_p_corvinul_bratu_41: 31238725,        // Mario Bratu (FWD)
+  sl_p_corvinul_mcoman_9b2: 468726,        // Renato Espinosa / Coman (FWD)
+  sl_p_corvinul_dringa_33: 37713178,       // Silviu Drîngă (GK)
+  sl_p_corvinul_filie_18: 164920,          // Florin Ilie (DEF)
+  sl_p_corvinul_velisar_98: 32012833,      // Mihai Velisar (DEF)
+  sl_p_corvinul_lica_6: 164800,            // Viorel Lică (DEF)
+  sl_p_corvinul_deaconu_70: 165776,        // Ronaldo Deaconu (MID)
+  sl_p_corvinul_bradu_19: 37924209,        // Antonio Bradu (MID)
+  sl_p_corvinul_bus_27: 165600,            // Sergiu Buș (FWD)
+};
+
+/**
+ * Punctaje live oficiale calculate direct din detaliile meciului FCSB vs Corvinul (#19729649)
+ */
+export const INITIAL_CORVINUL_LIVE_SCORES: Record<number, number> = {
+  182268: 80,   // Andrej Fabry (Gol 41', șut pe poartă, pasă cheie, 17 pase reușite)
+  5283589: 67,  // Mihajlo Ivančević (stâlp în apărare, dueluri câștigate)
+  37701089: 60, // Costel Adrian Frănculescu (parade sigure, clean sheet în desfășurare)
+  25922141: 48, // Antoniu Manolache (respingeri și deposedări)
+  37580629: 48, // Emmanuel Yeboah (atac periculos, dueluri câștigate)
+  436796: 45,   // Ion Cărăruș (recuperări la mijloc)
+  37594634: 34, // Flavius Iacob (tackles și deposedări pe bandă)
+  166570: 26,   // Daniel Pîrvulescu (curse în benzi)
+  223541: 23,   // Roger Junio (pasă de gol la deschiderea scorului!)
+  58541: 21,    // Alexandru Neacșa (căpitan de echipă)
+  10274958: 15, // Dragoș Albu (intrat pe teren în min 26)
+  37560816: 13, // Ángel Gillard (presing ofensiv)
+};
+
+export const ALL_16_SUPERLIGA_CLUBS: Club[] = [
+  {
+    id: 'fcsb',
+    name: 'FCSB București',
+    shortName: 'FCSB',
+    city: 'București',
+    logoColor: '#DC2626',
+    secondaryColor: '#2563EB',
+    badgeText: 'FCSB',
+    stadium: 'Arena Națională',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1989/image',
+  },
+  {
+    id: 'cfr',
+    name: 'CFR 1907 Cluj',
+    shortName: 'CFR',
+    city: 'Cluj-Napoca',
+    logoColor: '#881337',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'CFR',
+    stadium: 'Dr. Constantin Rădulescu',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1993/image',
+  },
+  {
+    id: 'rapid',
+    name: 'FC Rapid 1923',
+    shortName: 'RAP',
+    city: 'București',
+    logoColor: '#991B1B',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'RAP',
+    stadium: 'Superbet Arena Giulești',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1990/image',
+  },
+  {
+    id: 'craiova',
+    name: 'Universitatea Craiova',
+    shortName: 'UCV',
+    city: 'Craiova',
+    logoColor: '#1D4ED8',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'UCV',
+    stadium: 'Ion Oblemenco',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/169383/image',
+  },
+  {
+    id: 'dinamo',
+    name: 'Dinamo București',
+    shortName: 'DIN',
+    city: 'București',
+    logoColor: '#B91C1C',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'DIN',
+    stadium: 'Arcul de Triumf',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1992/image',
+  },
+  {
+    id: 'farul',
+    name: 'Farul Constanța',
+    shortName: 'FAR',
+    city: 'Constanța',
+    logoColor: '#0284C7',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'FAR',
+    stadium: 'Viitorul Ovidiu',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/38814/image',
+  },
+  {
+    id: 'ucluj',
+    name: 'Universitatea Cluj',
+    shortName: 'UCL',
+    city: 'Cluj-Napoca',
+    logoColor: '#0F172A',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'UCL',
+    stadium: 'Cluj Arena',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1991/image',
+  },
+  {
+    id: 'otelul',
+    name: 'Oțelul Galați',
+    shortName: 'OTE',
+    city: 'Galați',
+    logoColor: '#BE123C',
+    secondaryColor: '#1E3A8A',
+    badgeText: 'OTE',
+    stadium: 'Oțelul',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1994/image',
+  },
+  {
+    id: 'petrolul',
+    name: 'Petrolul Ploiești',
+    shortName: 'PET',
+    city: 'Ploiești',
+    logoColor: '#EAB308',
+    secondaryColor: '#1E3A8A',
+    badgeText: 'PET',
+    stadium: 'Ilie Oană',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/38815/image',
+  },
+  {
+    id: 'sepsi',
+    name: 'Sepsi OSK Sf. Gheorghe',
+    shortName: 'SEP',
+    city: 'Sfântu Gheorghe',
+    logoColor: '#DC2626',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'SEP',
+    stadium: 'Sepsi Arena',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/219750/image',
+  },
+  {
+    id: 'hermannstadt',
+    name: 'FC Hermannstadt',
+    shortName: 'HER',
+    city: 'Sibiu',
+    logoColor: '#DC2626',
+    secondaryColor: '#1E293B',
+    badgeText: 'HER',
+    stadium: 'Municipal Sibiu',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/254247/image',
+  },
+  {
+    id: 'uta',
+    name: 'UTA Arad',
+    shortName: 'UTA',
+    city: 'Arad',
+    logoColor: '#B91C1C',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'UTA',
+    stadium: 'Francisc von Neuman',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1996/image',
+  },
+  {
+    id: 'corvinul',
+    name: 'CS Corvinul 1921 Hunedoara',
+    shortName: 'COR',
+    city: 'Hunedoara',
+    logoColor: '#1D4ED8',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'COR',
+    stadium: 'Michael Klein',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/38817/image',
+  },
+  {
+    id: 'botosani',
+    name: 'FC Botoșani',
+    shortName: 'BOT',
+    city: 'Botoșani',
+    logoColor: '#DC2626',
+    secondaryColor: '#1D4ED8',
+    badgeText: 'BOT',
+    stadium: 'Municipal Botoșani',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/44025/image',
+  },
+  {
+    id: 'csikszereda',
+    name: 'FK Csíkszereda Miercurea Ciuc',
+    shortName: 'CSI',
+    city: 'Miercurea Ciuc',
+    logoColor: '#DC2626',
+    secondaryColor: '#111827',
+    badgeText: 'CSI',
+    stadium: 'Stadionul Municipal Miercurea Ciuc',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/301289/image',
+  },
+  {
+    id: 'arges',
+    name: 'FC Argeș Pitești',
+    shortName: 'ARG',
+    city: 'Pitești',
+    logoColor: '#6B21A8',
+    secondaryColor: '#FFFFFF',
+    badgeText: 'ARG',
+    stadium: 'Nicolae Dobrin',
+    logoUrl: 'https://api.sofascore.app/api/v1/team/1997/image',
+  },
+];
+
+// Helper to generate realistic stats
+const createStats = (goals = 0, assists = 0, matches = 12) => ({
+  matches,
+  goals,
+  assists,
+  shotsOnTarget: Math.round(goals * 2.5 + matches * 0.8),
+  shotsMissed: Math.round(matches * 0.6),
+  passesCompleted: matches * 38,
+  keyPasses: Math.round(assists * 3 + matches * 0.7),
+  crossesCompleted: Math.round(matches * 1.2),
+  tacklesWon: Math.round(matches * 2.1),
+  recoveries: Math.round(matches * 3.4),
+  dribblesCompleted: Math.round(matches * 1.4),
+  ballsLost: Math.round(matches * 1.8),
+  foulsCommitted: Math.round(matches * 0.9),
+  foulsDrawn: Math.round(matches * 1.5),
+  yellowCards: Math.min(Math.floor(matches / 4), 4),
+  redCards: 0,
+  cleanSheets: 3,
+  penaltySaves: 0,
+  goalsConceded: 11,
+});
+
+export const ALL_16_SUPERLIGA_PLAYERS: Player[] = [
+  // 1. FCSB
+  {
+    id: 'sl_p_fcsb_dolaru_7a1',
+    name: 'Darius Olaru',
+    firstName: 'Darius',
+    lastName: 'Olaru',
+    clubId: 'fcsb',
+    position: 'MID',
+    number: 27,
+    marketValue: 7000000,
+    previousMarketValue: 6800000,
+    pointsTotal: 342,
+    pointsMatchday: 28,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 26,
+    stats: createStats(6, 4, 14),
+    matchHistory: [
+      { matchday: 14, opponentClubId: 'rapid', result: '2-1', minutesPlayed: 90, points: 34, goals: 1, assists: 1, rating: 8.8 },
+      { matchday: 13, opponentClubId: 'dinamo', result: '2-0', minutesPlayed: 85, points: 28, goals: 1, assists: 0, rating: 8.2 },
+    ],
+    valueTrend: [6500000, 6700000, 6800000, 7000000],
+  },
+  {
+    id: 'sl_p_fcsb_starnovanu_3b2',
+    name: 'Ștefan Târnovanu',
+    firstName: 'Ștefan',
+    lastName: 'Târnovanu',
+    clubId: 'fcsb',
+    position: 'GK',
+    number: 32,
+    marketValue: 3000000,
+    previousMarketValue: 2800000,
+    pointsTotal: 298,
+    pointsMatchday: 35,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 24,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 7, penaltySaves: 2 },
+    matchHistory: [
+      { matchday: 14, opponentClubId: 'rapid', result: '2-1', minutesPlayed: 90, points: 35, goals: 0, assists: 0, rating: 8.5 },
+    ],
+    valueTrend: [2600000, 2700000, 2800000, 3000000],
+  },
+  {
+    id: 'sl_p_fcsb_dbirligea_9c3',
+    name: 'Daniel Bîrligea',
+    firstName: 'Daniel',
+    lastName: 'Bîrligea',
+    clubId: 'fcsb',
+    position: 'FWD',
+    number: 9,
+    marketValue: 2500000,
+    previousMarketValue: 2200000,
+    pointsTotal: 312,
+    pointsMatchday: 42,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 24,
+    stats: createStats(8, 2, 13),
+    matchHistory: [
+      { matchday: 14, opponentClubId: 'rapid', result: '2-1', minutesPlayed: 88, points: 42, goals: 1, assists: 0, rating: 8.4 },
+    ],
+    valueTrend: [2000000, 2200000, 2300000, 2500000],
+  },
+  {
+    id: 'sl_p_fcsb_ftanase_4d4',
+    name: 'Florin Tănase',
+    firstName: 'Florin',
+    lastName: 'Tănase',
+    clubId: 'fcsb',
+    position: 'MID',
+    number: 10,
+    marketValue: 3200000,
+    previousMarketValue: 3200000,
+    pointsTotal: 275,
+    pointsMatchday: 19,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 29,
+    stats: createStats(4, 3, 11),
+    matchHistory: [],
+    valueTrend: [3000000, 3200000],
+  },
+  {
+    id: 'sl_p_fcsb_rradunovic_1e5',
+    name: 'Risto Radunovic',
+    firstName: 'Risto',
+    lastName: 'Radunovic',
+    clubId: 'fcsb',
+    position: 'DEF',
+    number: 33,
+    marketValue: 1500000,
+    previousMarketValue: 1400000,
+    pointsTotal: 260,
+    pointsMatchday: 22,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Muntenegru',
+    age: 32,
+    stats: createStats(1, 4, 14),
+    matchHistory: [],
+    valueTrend: [1400000, 1500000],
+  },
+  {
+    id: 'sl_p_fcsb_asut_8f6',
+    name: 'Adrian Șut',
+    firstName: 'Adrian',
+    lastName: 'Șut',
+    clubId: 'fcsb',
+    position: 'MID',
+    number: 8,
+    marketValue: 2700000,
+    previousMarketValue: 2600000,
+    pointsTotal: 288,
+    pointsMatchday: 24,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 25,
+    stats: createStats(2, 2, 13),
+    matchHistory: [],
+    valueTrend: [2500000, 2700000],
+  },
+  {
+    id: 'sl_p_fcsb_sngezana_2g7',
+    name: 'Siyabonga Ngezana',
+    firstName: 'Siyabonga',
+    lastName: 'Ngezana',
+    clubId: 'fcsb',
+    position: 'DEF',
+    number: 30,
+    marketValue: 2000000,
+    previousMarketValue: 1800000,
+    pointsTotal: 245,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Africa de Sud',
+    age: 27,
+    stats: createStats(1, 0, 12),
+    matchHistory: [],
+    valueTrend: [1700000, 2000000],
+  },
+
+  // 2. CFR 1907 CLUJ
+  {
+    id: 'sl_p_cfr_lmunteanu_9a1',
+    name: 'Louis Munteanu',
+    firstName: 'Louis',
+    lastName: 'Munteanu',
+    clubId: 'cfr',
+    position: 'FWD',
+    number: 9,
+    marketValue: 5000000,
+    previousMarketValue: 4500000,
+    pointsTotal: 330,
+    pointsMatchday: 36,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 22,
+    stats: createStats(8, 3, 13),
+    matchHistory: [],
+    valueTrend: [4000000, 4500000, 5000000],
+  },
+  {
+    id: 'sl_p_cfr_cdeac_1a2',
+    name: 'Ciprian Deac',
+    firstName: 'Ciprian',
+    lastName: 'Deac',
+    clubId: 'cfr',
+    position: 'MID',
+    number: 10,
+    marketValue: 500000,
+    previousMarketValue: 550000,
+    pointsTotal: 210,
+    pointsMatchday: 16,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 38,
+    stats: createStats(2, 6, 12),
+    matchHistory: [],
+    valueTrend: [600000, 500000],
+  },
+  {
+    id: 'sl_p_cfr_ptachtsidis_7b3',
+    name: 'Panagiotis Tachtsidis',
+    firstName: 'Panagiotis',
+    lastName: 'Tachtsidis',
+    clubId: 'cfr',
+    position: 'MID',
+    number: 77,
+    marketValue: 1200000,
+    previousMarketValue: 1200000,
+    pointsTotal: 250,
+    pointsMatchday: 22,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1463453091185-61582044d556?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Grecia',
+    age: 33,
+    stats: createStats(3, 3, 11),
+    matchHistory: [],
+    valueTrend: [1100000, 1200000],
+  },
+  {
+    id: 'sl_p_cfr_mcamora_4c4',
+    name: 'Mario Camora',
+    firstName: 'Mario',
+    lastName: 'Camora',
+    clubId: 'cfr',
+    position: 'DEF',
+    number: 45,
+    marketValue: 400000,
+    previousMarketValue: 450000,
+    pointsTotal: 220,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 37,
+    stats: createStats(1, 2, 13),
+    matchHistory: [],
+    valueTrend: [450000, 400000],
+  },
+  {
+    id: 'sl_p_cfr_ohindrich_1d5',
+    name: 'Otto Hindrich',
+    firstName: 'Otto',
+    lastName: 'Hindrich',
+    clubId: 'cfr',
+    position: 'GK',
+    number: 89,
+    marketValue: 800000,
+    previousMarketValue: 700000,
+    pointsTotal: 195,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 22,
+    stats: { ...createStats(0, 0, 9), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [700000, 800000],
+  },
+
+  // 3. FC RAPID 1923
+  {
+    id: 'sl_p_rapid_cpetrila_7a1',
+    name: 'Claudiu Petrila',
+    firstName: 'Claudiu',
+    lastName: 'Petrila',
+    clubId: 'rapid',
+    position: 'MID',
+    number: 27,
+    marketValue: 2000000,
+    previousMarketValue: 1800000,
+    pointsTotal: 290,
+    pointsMatchday: 27,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 24,
+    stats: createStats(4, 5, 14),
+    matchHistory: [],
+    valueTrend: [1700000, 2000000],
+  },
+  {
+    id: 'sl_p_rapid_aboupendza_9b2',
+    name: 'Aaron Boupendza',
+    firstName: 'Aaron',
+    lastName: 'Boupendza',
+    clubId: 'rapid',
+    position: 'FWD',
+    number: 9,
+    marketValue: 3500000,
+    previousMarketValue: 3500000,
+    pointsTotal: 240,
+    pointsMatchday: 31,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Gabon',
+    age: 28,
+    stats: createStats(5, 1, 9),
+    matchHistory: [],
+    valueTrend: [3300000, 3500000],
+  },
+  {
+    id: 'sl_p_rapid_bsiegrist_1c3',
+    name: 'Benjamin Siegrist',
+    firstName: 'Benjamin',
+    lastName: 'Siegrist',
+    clubId: 'rapid',
+    position: 'GK',
+    number: 1,
+    marketValue: 900000,
+    previousMarketValue: 800000,
+    pointsTotal: 260,
+    pointsMatchday: 29,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Elveția',
+    age: 32,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 6 },
+    matchHistory: [],
+    valueTrend: [800000, 900000],
+  },
+  {
+    id: 'sl_p_rapid_cmanea_2d4',
+    name: 'Cristi Manea',
+    firstName: 'Cristi',
+    lastName: 'Manea',
+    clubId: 'rapid',
+    position: 'DEF',
+    number: 23,
+    marketValue: 2500000,
+    previousMarketValue: 2500000,
+    pointsTotal: 235,
+    pointsMatchday: 19,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 27,
+    stats: createStats(1, 2, 12),
+    matchHistory: [],
+    valueTrend: [2400000, 2500000],
+  },
+  {
+    id: 'sl_p_rapid_cnjie_8e5',
+    name: 'Clinton N\'Jie',
+    firstName: 'Clinton',
+    lastName: 'N\'Jie',
+    clubId: 'rapid',
+    position: 'FWD',
+    number: 11,
+    marketValue: 1800000,
+    previousMarketValue: 1800000,
+    pointsTotal: 185,
+    pointsMatchday: 15,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Camerun',
+    age: 31,
+    stats: createStats(2, 2, 8),
+    matchHistory: [],
+    valueTrend: [1700000, 1800000],
+  },
+
+  // 4. UNIVERSITATEA CRAIOVA
+  {
+    id: 'sl_p_craiova_amitrita_10a1',
+    name: 'Alexandru Mitriță',
+    firstName: 'Alexandru',
+    lastName: 'Mitriță',
+    clubId: 'craiova',
+    position: 'MID',
+    number: 28,
+    marketValue: 4000000,
+    previousMarketValue: 3800000,
+    pointsTotal: 360,
+    pointsMatchday: 38,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 29,
+    stats: createStats(9, 6, 14),
+    matchHistory: [],
+    valueTrend: [3500000, 3800000, 4000000],
+  },
+  {
+    id: 'sl_p_craiova_nbancu_11b2',
+    name: 'Nicușor Bancu',
+    firstName: 'Nicușor',
+    lastName: 'Bancu',
+    clubId: 'craiova',
+    position: 'DEF',
+    number: 11,
+    marketValue: 1600000,
+    previousMarketValue: 1500000,
+    pointsTotal: 270,
+    pointsMatchday: 24,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 32,
+    stats: createStats(2, 4, 13),
+    matchHistory: [],
+    valueTrend: [1500000, 1600000],
+  },
+  {
+    id: 'sl_p_craiova_lpopescu_1c3',
+    name: 'Laurențiu Popescu',
+    firstName: 'Laurențiu',
+    lastName: 'Popescu',
+    clubId: 'craiova',
+    position: 'GK',
+    number: 21,
+    marketValue: 1200000,
+    previousMarketValue: 1100000,
+    pointsTotal: 240,
+    pointsMatchday: 22,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 27,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 5 },
+    matchHistory: [],
+    valueTrend: [1000000, 1200000],
+  },
+  {
+    id: 'sl_p_craiova_ekoljic_9d4',
+    name: 'Elvir Koljic',
+    firstName: 'Elvir',
+    lastName: 'Koljic',
+    clubId: 'craiova',
+    position: 'FWD',
+    number: 9,
+    marketValue: 1000000,
+    previousMarketValue: 1100000,
+    pointsTotal: 190,
+    pointsMatchday: 14,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Bosnia',
+    age: 29,
+    stats: createStats(4, 1, 10),
+    matchHistory: [],
+    valueTrend: [1100000, 1000000],
+  },
+
+  // 5. DINAMO BUCUREȘTI
+  {
+    id: 'sl_p_dinamo_ccirjan_8a1',
+    name: 'Cătălin Cîrjan',
+    firstName: 'Cătălin',
+    lastName: 'Cîrjan',
+    clubId: 'dinamo',
+    position: 'MID',
+    number: 10,
+    marketValue: 1500000,
+    previousMarketValue: 1200000,
+    pointsTotal: 280,
+    pointsMatchday: 26,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 21,
+    stats: createStats(5, 3, 14),
+    matchHistory: [],
+    valueTrend: [1000000, 1200000, 1500000],
+  },
+  {
+    id: 'sl_p_dinamo_dpolitic_7b2',
+    name: 'Dennis Politic',
+    firstName: 'Dennis',
+    lastName: 'Politic',
+    clubId: 'dinamo',
+    position: 'FWD',
+    number: 17,
+    marketValue: 1400000,
+    previousMarketValue: 1200000,
+    pointsTotal: 260,
+    pointsMatchday: 25,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 24,
+    stats: createStats(4, 2, 11),
+    matchHistory: [],
+    valueTrend: [1100000, 1400000],
+  },
+  {
+    id: 'sl_p_dinamo_aselmani_9c3',
+    name: 'Astrit Selmani',
+    firstName: 'Astrit',
+    lastName: 'Selmani',
+    clubId: 'dinamo',
+    position: 'FWD',
+    number: 9,
+    marketValue: 1300000,
+    previousMarketValue: 1000000,
+    pointsTotal: 300,
+    pointsMatchday: 32,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Kosovo',
+    age: 27,
+    stats: createStats(7, 4, 14),
+    matchHistory: [],
+    valueTrend: [900000, 1000000, 1300000],
+  },
+  {
+    id: 'sl_p_dinamo_agolubovic_1d4',
+    name: 'Adnan Golubovic',
+    firstName: 'Adnan',
+    lastName: 'Golubovic',
+    clubId: 'dinamo',
+    position: 'GK',
+    number: 1,
+    marketValue: 900000,
+    previousMarketValue: 800000,
+    pointsTotal: 230,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Slovenia',
+    age: 29,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [750000, 900000],
+  },
+
+  // 6. FARUL CONSTANȚA
+  {
+    id: 'sl_p_farul_dalibec_9a1',
+    name: 'Denis Alibec',
+    firstName: 'Denis',
+    lastName: 'Alibec',
+    clubId: 'farul',
+    position: 'FWD',
+    number: 7,
+    marketValue: 1200000,
+    previousMarketValue: 1000000,
+    pointsTotal: 280,
+    pointsMatchday: 28,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 33,
+    stats: createStats(6, 4, 12),
+    matchHistory: [],
+    valueTrend: [900000, 1200000],
+  },
+  {
+    id: 'sl_p_farul_ivina_8b2',
+    name: 'Ionuț Vînă',
+    firstName: 'Ionuț',
+    lastName: 'Vînă',
+    clubId: 'farul',
+    position: 'MID',
+    number: 8,
+    marketValue: 800000,
+    previousMarketValue: 750000,
+    pointsTotal: 215,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 29,
+    stats: createStats(2, 3, 14),
+    matchHistory: [],
+    valueTrend: [700000, 800000],
+  },
+  {
+    id: 'sl_p_farul_abuzbuchi_1c3',
+    name: 'Alexandru Buzbuchi',
+    firstName: 'Alexandru',
+    lastName: 'Buzbuchi',
+    clubId: 'farul',
+    position: 'GK',
+    number: 1,
+    marketValue: 600000,
+    previousMarketValue: 550000,
+    pointsTotal: 210,
+    pointsMatchday: 16,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 31,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [500000, 600000],
+  },
+
+  // 7. UNIVERSITATEA CLUJ (U CLUJ)
+  {
+    id: 'sl_p_ucluj_dnistor_10a1',
+    name: 'Dan Nistor',
+    firstName: 'Dan',
+    lastName: 'Nistor',
+    clubId: 'ucluj',
+    position: 'MID',
+    number: 10,
+    marketValue: 900000,
+    previousMarketValue: 800000,
+    pointsTotal: 325,
+    pointsMatchday: 30,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 36,
+    stats: createStats(6, 6, 14),
+    matchHistory: [],
+    valueTrend: [700000, 800000, 900000],
+  },
+  {
+    id: 'sl_p_ucluj_achipciu_7b2',
+    name: 'Alex Chipciu',
+    firstName: 'Alex',
+    lastName: 'Chipciu',
+    clubId: 'ucluj',
+    position: 'DEF',
+    number: 27,
+    marketValue: 700000,
+    previousMarketValue: 650000,
+    pointsTotal: 290,
+    pointsMatchday: 24,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1463453091185-61582044d556?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 35,
+    stats: createStats(1, 3, 14),
+    matchHistory: [],
+    valueTrend: [600000, 700000],
+  },
+  {
+    id: 'sl_p_ucluj_mthiam_9c3',
+    name: 'Mamadou Thiam',
+    firstName: 'Mamadou',
+    lastName: 'Thiam',
+    clubId: 'ucluj',
+    position: 'FWD',
+    number: 93,
+    marketValue: 1200000,
+    previousMarketValue: 1100000,
+    pointsTotal: 270,
+    pointsMatchday: 28,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Senegal',
+    age: 29,
+    stats: createStats(5, 2, 13),
+    matchHistory: [],
+    valueTrend: [1000000, 1200000],
+  },
+  {
+    id: 'sl_p_ucluj_egertmonas_1d4',
+    name: 'Edvinas Gertmonas',
+    firstName: 'Edvinas',
+    lastName: 'Gertmonas',
+    clubId: 'ucluj',
+    position: 'GK',
+    number: 33,
+    marketValue: 1000000,
+    previousMarketValue: 900000,
+    pointsTotal: 280,
+    pointsMatchday: 32,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Lituania',
+    age: 28,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 7 },
+    matchHistory: [],
+    valueTrend: [800000, 1000000],
+  },
+
+  // 8. OȚELUL GALAȚI
+  {
+    id: 'sl_p_otelul_jcisotti_8a1',
+    name: 'Juri Cisotti',
+    firstName: 'Juri',
+    lastName: 'Cisotti',
+    clubId: 'otelul',
+    position: 'MID',
+    number: 30,
+    marketValue: 900000,
+    previousMarketValue: 800000,
+    pointsTotal: 290,
+    pointsMatchday: 26,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Italia',
+    age: 31,
+    stats: createStats(4, 4, 14),
+    matchHistory: [],
+    valueTrend: [750000, 900000],
+  },
+  {
+    id: 'sl_p_otelul_fmaciel_7b2',
+    name: 'Frederic Maciel',
+    firstName: 'Frederic',
+    lastName: 'Maciel',
+    clubId: 'otelul',
+    position: 'FWD',
+    number: 67,
+    marketValue: 800000,
+    previousMarketValue: 700000,
+    pointsTotal: 245,
+    pointsMatchday: 21,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Portugalia',
+    age: 30,
+    stats: createStats(3, 4, 13),
+    matchHistory: [],
+    valueTrend: [650000, 800000],
+  },
+  {
+    id: 'sl_p_otelul_ipopescu_1c3',
+    name: 'Iustin Popescu',
+    firstName: 'Iustin',
+    lastName: 'Popescu',
+    clubId: 'otelul',
+    position: 'GK',
+    number: 13,
+    marketValue: 600000,
+    previousMarketValue: 500000,
+    pointsTotal: 250,
+    pointsMatchday: 25,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 31,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 6 },
+    matchHistory: [],
+    valueTrend: [500000, 600000],
+  },
+
+  // 9. PETROLUL PLOIEȘTI
+  {
+    id: 'sl_p_petrolul_ggrozav_10a1',
+    name: 'Gicu Grozav',
+    firstName: 'Gheorghe',
+    lastName: 'Grozav',
+    clubId: 'petrolul',
+    position: 'FWD',
+    number: 7,
+    marketValue: 900000,
+    previousMarketValue: 850000,
+    pointsTotal: 275,
+    pointsMatchday: 24,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 34,
+    stats: createStats(5, 2, 14),
+    matchHistory: [],
+    valueTrend: [800000, 900000],
+  },
+  {
+    id: 'sl_p_petrolul_lzima_1b2',
+    name: 'Lukas Zima',
+    firstName: 'Lukas',
+    lastName: 'Zima',
+    clubId: 'petrolul',
+    position: 'GK',
+    number: 38,
+    marketValue: 1200000,
+    previousMarketValue: 1000000,
+    pointsTotal: 270,
+    pointsMatchday: 28,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Cehia',
+    age: 30,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 7 },
+    matchHistory: [],
+    valueTrend: [900000, 1200000],
+  },
+  {
+    id: 'sl_p_petrolul_mradulescu_8c3',
+    name: 'Mihnea Rădulescu',
+    firstName: 'Mihnea',
+    lastName: 'Rădulescu',
+    clubId: 'petrolul',
+    position: 'MID',
+    number: 99,
+    marketValue: 600000,
+    previousMarketValue: 300000,
+    pointsTotal: 220,
+    pointsMatchday: 22,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 19,
+    stats: createStats(4, 1, 12),
+    matchHistory: [],
+    valueTrend: [250000, 600000],
+  },
+
+  // 10. SEPSI OSK SF. GHEORGHE
+  {
+    id: 'sl_p_sepsi_cmatei_10a1',
+    name: 'Cosmin Matei',
+    firstName: 'Cosmin',
+    lastName: 'Matei',
+    clubId: 'sepsi',
+    position: 'MID',
+    number: 10,
+    marketValue: 800000,
+    previousMarketValue: 800000,
+    pointsTotal: 235,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 33,
+    stats: createStats(3, 3, 12),
+    matchHistory: [],
+    valueTrend: [750000, 800000],
+  },
+  {
+    id: 'sl_p_sepsi_rniczuly_1b2',
+    name: 'Roland Niczuly',
+    firstName: 'Roland',
+    lastName: 'Niczuly',
+    clubId: 'sepsi',
+    position: 'GK',
+    number: 33,
+    marketValue: 1200000,
+    previousMarketValue: 1300000,
+    pointsTotal: 230,
+    pointsMatchday: 19,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 29,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [1300000, 1200000],
+  },
+  {
+    id: 'sl_p_sepsi_mcoman_9c3',
+    name: 'Marius Coman',
+    firstName: 'Marius',
+    lastName: 'Coman',
+    clubId: 'sepsi',
+    position: 'FWD',
+    number: 9,
+    marketValue: 600000,
+    previousMarketValue: 500000,
+    pointsTotal: 205,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 28,
+    stats: createStats(4, 1, 13),
+    matchHistory: [],
+    valueTrend: [450000, 600000],
+  },
+
+  // 11. FC HERMANNSTADT
+  {
+    id: 'sl_p_her_achitu_9a1',
+    name: 'Aurelian Chițu',
+    firstName: 'Aurelian',
+    lastName: 'Chițu',
+    clubId: 'hermannstadt',
+    position: 'FWD',
+    number: 9,
+    marketValue: 1000000,
+    previousMarketValue: 950000,
+    pointsTotal: 270,
+    pointsMatchday: 25,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 33,
+    stats: createStats(6, 2, 14),
+    matchHistory: [],
+    valueTrend: [900000, 1000000],
+  },
+  {
+    id: 'sl_p_her_sbalaure_7b2',
+    name: 'Silviu Balaure',
+    firstName: 'Silviu',
+    lastName: 'Balaure',
+    clubId: 'hermannstadt',
+    position: 'MID',
+    number: 7,
+    marketValue: 750000,
+    previousMarketValue: 700000,
+    pointsTotal: 230,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 28,
+    stats: createStats(3, 4, 14),
+    matchHistory: [],
+    valueTrend: [650000, 750000],
+  },
+  {
+    id: 'sl_p_her_ccabuz_1c3',
+    name: 'Cătălin Căbuz',
+    firstName: 'Cătălin',
+    lastName: 'Căbuz',
+    clubId: 'hermannstadt',
+    position: 'GK',
+    number: 25,
+    marketValue: 750000,
+    previousMarketValue: 700000,
+    pointsTotal: 215,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 28,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [650000, 750000],
+  },
+
+  // 12. UTA ARAD
+  {
+    id: 'sl_p_uta_eomondi_11a1',
+    name: 'Eric Omondi',
+    firstName: 'Eric',
+    lastName: 'Omondi',
+    clubId: 'uta',
+    position: 'FWD',
+    number: 11,
+    marketValue: 850000,
+    previousMarketValue: 750000,
+    pointsTotal: 250,
+    pointsMatchday: 24,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Kenya',
+    age: 29,
+    stats: createStats(4, 3, 14),
+    matchHistory: [],
+    valueTrend: [700000, 850000],
+  },
+  {
+    id: 'sl_p_uta_vcostache_7b2',
+    name: 'Valentin Costache',
+    firstName: 'Valentin',
+    lastName: 'Costache',
+    clubId: 'uta',
+    position: 'MID',
+    number: 21,
+    marketValue: 750000,
+    previousMarketValue: 700000,
+    pointsTotal: 220,
+    pointsMatchday: 19,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 26,
+    stats: createStats(2, 2, 13),
+    matchHistory: [],
+    valueTrend: [650000, 750000],
+  },
+  {
+    id: 'sl_p_uta_rpopa_1c3',
+    name: 'Robert Popa',
+    firstName: 'Robert',
+    lastName: 'Popa',
+    clubId: 'uta',
+    position: 'GK',
+    number: 1,
+    marketValue: 900000,
+    previousMarketValue: 800000,
+    pointsTotal: 240,
+    pointsMatchday: 23,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 21,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [750000, 900000],
+  },
+
+  // 13. CS CORVINUL 1921 HUNEDOARA (LOT COMPLET)
+  {
+    id: 'sl_p_corvinul_lefter_12',
+    sportmonksId: 37701089,
+    name: 'Costel Frănculescu',
+    firstName: 'Costel Adrian',
+    lastName: 'Frănculescu',
+    clubId: 'corvinul',
+    position: 'GK',
+    number: 12,
+    marketValue: 550000,
+    previousMarketValue: 500000,
+    pointsTotal: 245,
+    pointsMatchday: 60,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 20,
+    stats: { ...createStats(0, 0, 14), cleanSheets: 6 },
+    matchHistory: [],
+    valueTrend: [450000, 550000],
+  },
+  {
+    id: 'sl_p_corvinul_csandu_1c3',
+    sportmonksId: 37577047,
+    name: 'Codruț Sandu',
+    firstName: 'Codruț',
+    lastName: 'Sandu',
+    clubId: 'corvinul',
+    position: 'GK',
+    number: 21,
+    marketValue: 450000,
+    previousMarketValue: 400000,
+    pointsTotal: 220,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 22,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [400000, 450000],
+  },
+  {
+    id: 'sl_p_corvinul_dringa_33',
+    sportmonksId: 37713178,
+    name: 'Silviu Drîngă',
+    firstName: 'Silviu',
+    lastName: 'Drîngă',
+    clubId: 'corvinul',
+    position: 'GK',
+    number: 33,
+    marketValue: 150000,
+    previousMarketValue: 150000,
+    pointsTotal: 90,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 19,
+    stats: { ...createStats(0, 0, 3), cleanSheets: 1 },
+    matchHistory: [],
+    valueTrend: [120000, 150000],
+  },
+  {
+    id: 'sl_p_corvinul_fincob_13b1',
+    sportmonksId: 37594634,
+    name: 'Flavius Iacob',
+    firstName: 'Flavius',
+    lastName: 'Iacob',
+    clubId: 'corvinul',
+    position: 'DEF',
+    number: 13,
+    marketValue: 700000,
+    previousMarketValue: 600000,
+    pointsTotal: 265,
+    pointsMatchday: 34,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 24,
+    stats: { ...createStats(1, 3, 14), cleanSheets: 5 },
+    matchHistory: [],
+    valueTrend: [550000, 700000],
+  },
+  {
+    id: 'sl_p_corvinul_manolache_30',
+    sportmonksId: 25922141,
+    name: 'Antoniu Manolache',
+    firstName: 'Antoniu',
+    lastName: 'Manolache',
+    clubId: 'corvinul',
+    position: 'DEF',
+    number: 30,
+    marketValue: 650000,
+    previousMarketValue: 600000,
+    pointsTotal: 240,
+    pointsMatchday: 48,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 24,
+    stats: { ...createStats(1, 1, 13), cleanSheets: 5 },
+    matchHistory: [],
+    valueTrend: [550000, 650000],
+  },
+  {
+    id: 'sl_p_corvinul_mivancevic_5b2',
+    sportmonksId: 5283589,
+    name: 'Mihajlo Ivančević',
+    firstName: 'Mihajlo',
+    lastName: 'Ivančević',
+    clubId: 'corvinul',
+    position: 'DEF',
+    number: 15,
+    marketValue: 650000,
+    previousMarketValue: 550000,
+    pointsTotal: 230,
+    pointsMatchday: 67,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Serbia',
+    age: 25,
+    stats: { ...createStats(1, 0, 14), cleanSheets: 5 },
+    matchHistory: [],
+    valueTrend: [550000, 650000],
+  },
+  {
+    id: 'sl_p_corvinul_filie_18',
+    sportmonksId: 164920,
+    name: 'Florin Ilie',
+    firstName: 'Florin',
+    lastName: 'Ilie',
+    clubId: 'corvinul',
+    position: 'DEF',
+    number: 18,
+    marketValue: 550000,
+    previousMarketValue: 500000,
+    pointsTotal: 215,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 32,
+    stats: { ...createStats(1, 0, 12), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [500000, 550000],
+  },
+  {
+    id: 'sl_p_corvinul_velisar_98',
+    sportmonksId: 32012833,
+    name: 'Mihai Velisar',
+    firstName: 'Mihai',
+    lastName: 'Velisar',
+    clubId: 'corvinul',
+    position: 'DEF',
+    number: 98,
+    marketValue: 600000,
+    previousMarketValue: 550000,
+    pointsTotal: 235,
+    pointsMatchday: 6,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 26,
+    stats: { ...createStats(0, 2, 14), cleanSheets: 5 },
+    matchHistory: [],
+    valueTrend: [500000, 600000],
+  },
+  {
+    id: 'sl_p_corvinul_lica_6',
+    sportmonksId: 164800,
+    name: 'Viorel Lică',
+    firstName: 'Viorel',
+    lastName: 'Lică',
+    clubId: 'corvinul',
+    position: 'DEF',
+    number: 6,
+    marketValue: 550000,
+    previousMarketValue: 500000,
+    pointsTotal: 205,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 29,
+    stats: { ...createStats(1, 0, 11), cleanSheets: 4 },
+    matchHistory: [],
+    valueTrend: [480000, 550000],
+  },
+  {
+    id: 'sl_p_corvinul_abualnadi_5',
+    sportmonksId: 32012833,
+    name: 'Mohammad Abualnadi',
+    firstName: 'Mohammad',
+    lastName: 'Abualnadi',
+    clubId: 'corvinul',
+    position: 'DEF',
+    number: 5,
+    marketValue: 500000,
+    previousMarketValue: 450000,
+    pointsTotal: 180,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Iordania',
+    age: 23,
+    stats: { ...createStats(0, 1, 9), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [450000, 500000],
+  },
+  {
+    id: 'sl_p_corvinul_aneacsa_10a1',
+    sportmonksId: 58541,
+    name: 'Alexandru Neacșa',
+    firstName: 'Alexandru',
+    lastName: 'Neacșa',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 10,
+    marketValue: 650000,
+    previousMarketValue: 550000,
+    pointsTotal: 290,
+    pointsMatchday: 21,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 33,
+    stats: createStats(6, 6, 14),
+    matchHistory: [],
+    valueTrend: [550000, 650000],
+  },
+  {
+    id: 'sl_p_corvinul_hrezdac_97',
+    sportmonksId: 24445569,
+    name: 'Denis Hrezdac',
+    firstName: 'Denis',
+    lastName: 'Hrezdac',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 97,
+    marketValue: 700000,
+    previousMarketValue: 600000,
+    pointsTotal: 255,
+    pointsMatchday: 8,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 23,
+    stats: createStats(2, 3, 14),
+    matchHistory: [],
+    valueTrend: [600000, 700000],
+  },
+  {
+    id: 'sl_p_corvinul_cararus_23',
+    sportmonksId: 436796,
+    name: 'Ion Cărăruș',
+    firstName: 'Ion',
+    lastName: 'Cărăruș',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 23,
+    marketValue: 550000,
+    previousMarketValue: 500000,
+    pointsTotal: 210,
+    pointsMatchday: 45,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Moldova',
+    age: 28,
+    stats: createStats(1, 2, 12),
+    matchHistory: [],
+    valueTrend: [500000, 550000],
+  },
+  {
+    id: 'sl_p_corvinul_albu_8',
+    sportmonksId: 10274958,
+    name: 'Dragoș Albu',
+    firstName: 'Dragoș',
+    lastName: 'Albu',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 8,
+    marketValue: 750000,
+    previousMarketValue: 700000,
+    pointsTotal: 250,
+    pointsMatchday: 15,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 23,
+    stats: createStats(3, 4, 13),
+    matchHistory: [],
+    valueTrend: [650000, 750000],
+  },
+  {
+    id: 'sl_p_corvinul_deaconu_70',
+    sportmonksId: 165776,
+    name: 'Ronaldo Deaconu',
+    firstName: 'Ronaldo',
+    lastName: 'Deaconu',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 70,
+    marketValue: 850000,
+    previousMarketValue: 800000,
+    pointsTotal: 280,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 27,
+    stats: createStats(5, 5, 13),
+    matchHistory: [],
+    valueTrend: [800000, 850000],
+  },
+  {
+    id: 'sl_p_corvinul_fabry_22',
+    sportmonksId: 182268,
+    name: 'Andrej Fabry',
+    firstName: 'Andrej',
+    lastName: 'Fabry',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 22,
+    marketValue: 650000,
+    previousMarketValue: 600000,
+    pointsTotal: 225,
+    pointsMatchday: 80,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Slovacia',
+    age: 27,
+    stats: createStats(2, 3, 11),
+    matchHistory: [],
+    valueTrend: [600000, 650000],
+  },
+  {
+    id: 'sl_p_corvinul_roger_11',
+    sportmonksId: 223541,
+    name: 'Roger Junio',
+    firstName: 'Roger',
+    lastName: 'Junio',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 11,
+    marketValue: 800000,
+    previousMarketValue: 750000,
+    pointsTotal: 270,
+    pointsMatchday: 23,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Brazilia',
+    age: 28,
+    stats: createStats(4, 5, 14),
+    matchHistory: [],
+    valueTrend: [700000, 800000],
+  },
+  {
+    id: 'sl_p_corvinul_bradu_19',
+    sportmonksId: 37924209,
+    name: 'Antonio Bradu',
+    firstName: 'Antonio',
+    lastName: 'Bradu',
+    clubId: 'corvinul',
+    position: 'MID',
+    number: 19,
+    marketValue: 350000,
+    previousMarketValue: 300000,
+    pointsTotal: 170,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 22,
+    stats: createStats(1, 1, 10),
+    matchHistory: [],
+    valueTrend: [300000, 350000],
+  },
+  {
+    id: 'sl_p_corvinul_eyeboah_11b3',
+    sportmonksId: 37580629,
+    name: 'Emmanuel Yeboah',
+    firstName: 'Emmanuel',
+    lastName: 'Yeboah',
+    clubId: 'corvinul',
+    position: 'FWD',
+    number: 99,
+    marketValue: 850000,
+    previousMarketValue: 750000,
+    pointsTotal: 285,
+    pointsMatchday: 48,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Ghana',
+    age: 22,
+    stats: createStats(6, 4, 14),
+    matchHistory: [],
+    valueTrend: [750000, 850000],
+  },
+  {
+    id: 'sl_p_corvinul_pirvulescu_19',
+    sportmonksId: 166570,
+    name: 'Daniel Pîrvulescu',
+    firstName: 'Daniel',
+    lastName: 'Pîrvulescu',
+    clubId: 'corvinul',
+    position: 'FWD',
+    number: 19,
+    marketValue: 650000,
+    previousMarketValue: 600000,
+    pointsTotal: 240,
+    pointsMatchday: 26,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 28,
+    stats: createStats(3, 4, 14),
+    matchHistory: [],
+    valueTrend: [550000, 650000],
+  },
+  {
+    id: 'sl_p_corvinul_mcoman_9b2',
+    sportmonksId: 468726,
+    name: 'Marius Coman',
+    firstName: 'Marius',
+    lastName: 'Coman',
+    clubId: 'corvinul',
+    position: 'FWD',
+    number: 9,
+    marketValue: 750000,
+    previousMarketValue: 650000,
+    pointsTotal: 275,
+    pointsMatchday: 10,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 28,
+    stats: createStats(7, 3, 14),
+    matchHistory: [],
+    valueTrend: [650000, 750000],
+  },
+  {
+    id: 'sl_p_corvinul_bus_27',
+    sportmonksId: 165600,
+    name: 'Sergiu Buș',
+    firstName: 'Sergiu',
+    lastName: 'Buș',
+    clubId: 'corvinul',
+    position: 'FWD',
+    number: 27,
+    marketValue: 600000,
+    previousMarketValue: 550000,
+    pointsTotal: 220,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 32,
+    stats: createStats(4, 1, 11),
+    matchHistory: [],
+    valueTrend: [550000, 600000],
+  },
+  {
+    id: 'sl_p_corvinul_bratu_41',
+    sportmonksId: 31238725,
+    name: 'Mario Bratu',
+    firstName: 'Mario',
+    lastName: 'Bratu',
+    clubId: 'corvinul',
+    position: 'FWD',
+    number: 41,
+    marketValue: 400000,
+    previousMarketValue: 350000,
+    pointsTotal: 160,
+    pointsMatchday: 0,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 22,
+    stats: createStats(2, 2, 9),
+    matchHistory: [],
+    valueTrend: [350000, 400000],
+  },
+  {
+    id: 'sl_p_corvinul_gillard_32',
+    sportmonksId: 37560816,
+    name: 'Ángel Gillard',
+    firstName: 'Ángel',
+    lastName: 'Gillard',
+    clubId: 'corvinul',
+    position: 'FWD',
+    number: 32,
+    marketValue: 500000,
+    previousMarketValue: 450000,
+    pointsTotal: 190,
+    pointsMatchday: 13,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Argentina',
+    age: 23,
+    stats: createStats(3, 2, 11),
+    matchHistory: [],
+    valueTrend: [450000, 500000],
+  },
+
+  // 14. FC BOTOȘANI
+  {
+    id: 'sl_p_botosani_smailat_10a1',
+    name: 'Sebastian Mailat',
+    firstName: 'Sebastian',
+    lastName: 'Mailat',
+    clubId: 'botosani',
+    position: 'MID',
+    number: 10,
+    marketValue: 750000,
+    previousMarketValue: 700000,
+    pointsTotal: 230,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 26,
+    stats: createStats(3, 3, 12),
+    matchHistory: [],
+    valueTrend: [650000, 750000],
+  },
+  {
+    id: 'sl_p_botosani_hongenda_7b2',
+    name: 'Hervin Ongenda',
+    firstName: 'Hervin',
+    lastName: 'Ongenda',
+    clubId: 'botosani',
+    position: 'MID',
+    number: 80,
+    marketValue: 600000,
+    previousMarketValue: 600000,
+    pointsTotal: 190,
+    pointsMatchday: 16,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Franța',
+    age: 29,
+    stats: createStats(2, 2, 9),
+    matchHistory: [],
+    valueTrend: [550000, 600000],
+  },
+  {
+    id: 'sl_p_botosani_ganestis_1c3',
+    name: 'Giannis Anestis',
+    firstName: 'Giannis',
+    lastName: 'Anestis',
+    clubId: 'botosani',
+    position: 'GK',
+    number: 1,
+    marketValue: 400000,
+    previousMarketValue: 400000,
+    pointsTotal: 195,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Grecia',
+    age: 33,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [380000, 400000],
+  },
+
+  // 15. FK CSÍKSZEREDA MIERCUREA CIUC
+  {
+    id: 'sl_p_csikszereda_msimon_1c3',
+    name: 'Máté Simon',
+    firstName: 'Máté',
+    lastName: 'Simon',
+    clubId: 'csikszereda',
+    position: 'GK',
+    number: 1,
+    marketValue: 450000,
+    previousMarketValue: 400000,
+    pointsTotal: 215,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 23,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [400000, 450000],
+  },
+  {
+    id: 'sl_p_csikszereda_rpalmes_2b1',
+    name: 'Raul Palmeș',
+    firstName: 'Raul',
+    lastName: 'Palmeș',
+    clubId: 'csikszereda',
+    position: 'DEF',
+    number: 2,
+    marketValue: 550000,
+    previousMarketValue: 500000,
+    pointsTotal: 220,
+    pointsMatchday: 19,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 28,
+    stats: { ...createStats(1, 1, 13), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [500000, 550000],
+  },
+  {
+    id: 'sl_p_csikszereda_jhegedus_3b2',
+    name: 'János Hegedűs',
+    firstName: 'János',
+    lastName: 'Hegedűs',
+    clubId: 'csikszereda',
+    position: 'DEF',
+    number: 3,
+    marketValue: 600000,
+    previousMarketValue: 550000,
+    pointsTotal: 210,
+    pointsMatchday: 17,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Ungaria',
+    age: 28,
+    stats: { ...createStats(1, 0, 12), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [550000, 600000],
+  },
+  {
+    id: 'sl_p_csikszereda_sjebari_10a1',
+    name: 'Soufiane Jebari',
+    firstName: 'Soufiane',
+    lastName: 'Jebari',
+    clubId: 'csikszereda',
+    position: 'MID',
+    number: 10,
+    marketValue: 650000,
+    previousMarketValue: 600000,
+    pointsTotal: 250,
+    pointsMatchday: 23,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Spania',
+    age: 29,
+    stats: createStats(3, 4, 14),
+    matchHistory: [],
+    valueTrend: [600000, 650000],
+  },
+  {
+    id: 'sl_p_csikszereda_pgalandrezly_11b3',
+    name: 'Péter Gál-Andrezly',
+    firstName: 'Péter',
+    lastName: 'Gál-Andrezly',
+    clubId: 'csikszereda',
+    position: 'MID',
+    number: 11,
+    marketValue: 550000,
+    previousMarketValue: 500000,
+    pointsTotal: 230,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Slovacia',
+    age: 34,
+    stats: createStats(2, 3, 13),
+    matchHistory: [],
+    valueTrend: [500000, 550000],
+  },
+  {
+    id: 'sl_p_csikszereda_bbabati_77b4',
+    name: 'Benjamin Babati',
+    firstName: 'Benjamin',
+    lastName: 'Babati',
+    clubId: 'csikszereda',
+    position: 'MID',
+    number: 77,
+    marketValue: 600000,
+    previousMarketValue: 550000,
+    pointsTotal: 240,
+    pointsMatchday: 22,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Ungaria',
+    age: 28,
+    stats: createStats(3, 2, 12),
+    matchHistory: [],
+    valueTrend: [550000, 600000],
+  },
+  {
+    id: 'sl_p_csikszereda_rjelena_9b2',
+    name: 'Richard Jelena',
+    firstName: 'Richard',
+    lastName: 'Jelena',
+    clubId: 'csikszereda',
+    position: 'FWD',
+    number: 9,
+    marketValue: 700000,
+    previousMarketValue: 650000,
+    pointsTotal: 245,
+    pointsMatchday: 21,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'Ungaria',
+    age: 26,
+    stats: createStats(5, 1, 13),
+    matchHistory: [],
+    valueTrend: [600000, 700000],
+  },
+
+  // 16. FC ARGEȘ PITEȘTI
+  {
+    id: 'sl_p_arges_cstraton_1c3',
+    name: 'Cătălin Straton',
+    firstName: 'Cătălin',
+    lastName: 'Straton',
+    clubId: 'arges',
+    position: 'GK',
+    number: 1,
+    marketValue: 450000,
+    previousMarketValue: 400000,
+    pointsTotal: 210,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 35,
+    stats: { ...createStats(0, 0, 13), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [400000, 450000],
+  },
+  {
+    id: 'sl_p_arges_ctofan_2b1',
+    name: 'Costinel Tofan',
+    firstName: 'Costinel',
+    lastName: 'Tofan',
+    clubId: 'arges',
+    position: 'DEF',
+    number: 2,
+    marketValue: 600000,
+    previousMarketValue: 550000,
+    pointsTotal: 225,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 28,
+    stats: { ...createStats(1, 1, 13), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [550000, 600000],
+  },
+  {
+    id: 'sl_p_arges_mtudose_5b2',
+    name: 'Mario Tudose',
+    firstName: 'Mario',
+    lastName: 'Tudose',
+    clubId: 'arges',
+    position: 'DEF',
+    number: 5,
+    marketValue: 550000,
+    previousMarketValue: 500000,
+    pointsTotal: 215,
+    pointsMatchday: 18,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 19,
+    stats: { ...createStats(1, 0, 12), cleanSheets: 3 },
+    matchHistory: [],
+    valueTrend: [500000, 550000],
+  },
+  {
+    id: 'sl_p_arges_ppetrescu_11a1',
+    name: 'Petrișor Petrescu',
+    firstName: 'Petrișor',
+    lastName: 'Petrescu',
+    clubId: 'arges',
+    position: 'MID',
+    number: 11,
+    marketValue: 600000,
+    previousMarketValue: 550000,
+    pointsTotal: 240,
+    pointsMatchday: 21,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 31,
+    stats: createStats(3, 4, 13),
+    matchHistory: [],
+    valueTrend: [550000, 600000],
+  },
+  {
+    id: 'sl_p_arges_pdulcea_10b3',
+    name: 'Patrick Dulcea',
+    firstName: 'Patrick',
+    lastName: 'Dulcea',
+    clubId: 'arges',
+    position: 'MID',
+    number: 10,
+    marketValue: 650000,
+    previousMarketValue: 550000,
+    pointsTotal: 255,
+    pointsMatchday: 25,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 19,
+    stats: createStats(3, 3, 14),
+    matchHistory: [],
+    valueTrend: [500000, 650000],
+  },
+  {
+    id: 'sl_p_arges_mroman_9b2',
+    name: 'Mihai Roman II',
+    firstName: 'Mihai',
+    lastName: 'Roman II',
+    clubId: 'arges',
+    position: 'FWD',
+    number: 9,
+    marketValue: 700000,
+    previousMarketValue: 650000,
+    pointsTotal: 245,
+    pointsMatchday: 22,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 32,
+    stats: createStats(4, 2, 13),
+    matchHistory: [],
+    valueTrend: [600000, 700000],
+  },
+  {
+    id: 'sl_p_arges_rmoldoveanu_27b3',
+    name: 'Robert Moldoveanu',
+    firstName: 'Robert',
+    lastName: 'Moldoveanu',
+    clubId: 'arges',
+    position: 'FWD',
+    number: 27,
+    marketValue: 650000,
+    previousMarketValue: 600000,
+    pointsTotal: 235,
+    pointsMatchday: 20,
+    status: 'active',
+    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&h=200&q=80',
+    nationality: 'România',
+    age: 25,
+    stats: createStats(3, 2, 12),
+    matchHistory: [],
+    valueTrend: [550000, 650000],
+  },
+];
+
+// Club lookup map
+export const CLUB_BY_ID: Record<string, Club> = Object.fromEntries(
+  ALL_16_SUPERLIGA_CLUBS.map((c) => [c.id, c])
+);
+
+// Enrich each player with club name and official Sofascore badge URL
+export const ALL_16_SUPERLIGA_PLAYERS_ENRICHED: Player[] = ALL_16_SUPERLIGA_PLAYERS.map((player) => {
+  const club = CLUB_BY_ID[player.clubId];
+  return {
+    ...player,
+    clubName: player.clubName || club?.name || 'Superliga Club',
+    clubBadge: player.clubBadge || club?.logoUrl || `https://api.sofascore.app/api/v1/team/1989/image`,
+  };
+});
+
+/**
+ * Generator de pachet de debut: 11 jucători titulari (1 portar + 10 jucători de câmp):
+ * - 1 portar (GK)
+ * - 3 sau 4 fundași (DEF) — minim 3 fundași tot timpul
+ * - 3, 4 sau 5 mijlocași (MID)
+ * - 1, 2 sau 3 atacanți (FWD)
+ * Suma jucătorilor: 10 jucători de câmp + 1 portar = 11 jucători.
+ * Valoare totală a lotului de debut: 10.000.000€ (€10.00M).
+ */
+export interface StarterSquadGenerationOptions {
+  maxSameClubPlayers?: number;
+  assignedPlayerIds?: Set<string> | string[];
+  activeClubIds?: Set<string> | string[];
+}
+
+export const STARTER_SQUAD_TARGET_VALUE = 10_000_000;
+
+const STARTER_TACTICAL_DISTRIBUTIONS: Array<{
+  formation: TacticalFormation;
+  defs: number;
+  mids: number;
+  fwds: number;
+}> = [
+  { formation: '3-4-3', defs: 3, mids: 4, fwds: 3 },
+  { formation: '3-5-2', defs: 3, mids: 5, fwds: 2 },
+  { formation: '4-3-3', defs: 4, mids: 3, fwds: 3 },
+  { formation: '4-4-2', defs: 4, mids: 4, fwds: 2 },
+  { formation: '4-5-1', defs: 4, mids: 5, fwds: 1 },
+];
+
+export function generateRandomStarterSquad(
+  sourcePlayers?: Player[],
+  options?: StarterSquadGenerationOptions
+): Player[] {
+  const maxClubLimit =
+    options?.maxSameClubPlayers && options.maxSameClubPlayers > 0
+      ? options.maxSameClubPlayers
+      : 3;
+  const assignedSet = new Set<string>(
+    options?.assignedPlayerIds
+      ? Array.isArray(options.assignedPlayerIds)
+        ? options.assignedPlayerIds
+        : Array.from(options.assignedPlayerIds)
+      : []
+  );
+  const activeClubSet =
+    options?.activeClubIds &&
+    (Array.isArray(options.activeClubIds)
+      ? options.activeClubIds.length > 0
+      : options.activeClubIds.size > 0)
+      ? new Set<string>(
+          Array.isArray(options.activeClubIds)
+            ? options.activeClubIds
+            : Array.from(options.activeClubIds)
+        )
+      : null;
+
+  const rawPool =
+    sourcePlayers && sourcePlayers.length >= 11
+      ? sourcePlayers
+      : ALL_16_SUPERLIGA_PLAYERS_ENRICHED;
+
+  const availablePool = rawPool.filter((p) => {
+    if (assignedSet.has(p.id)) return false;
+    if (activeClubSet && !activeClubSet.has(p.clubId)) return false;
+    return true;
+  });
+
+  const pool = availablePool.length >= 11 ? availablePool : rawPool;
+
+  const shuffle = <T>(arr: T[]): T[] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  const gks = pool.filter((p) => p.position === 'GK');
+  const defs = pool.filter((p) => p.position === 'DEF');
+  const mids = pool.filter((p) => p.position === 'MID');
+  const fwds = pool.filter((p) => p.position === 'FWD');
+
+  // Alegem aleatoriu o distribuție validă (1 GK + 3-4 DEF + 3-5 MID + 1-3 FWD = 11 jucători)
+  const dist =
+    STARTER_TACTICAL_DISTRIBUTIONS[
+      Math.floor(Math.random() * STARTER_TACTICAL_DISTRIBUTIONS.length)
+    ];
+
+  let bestSquad: Player[] = [];
+  let bestDiff = Number.POSITIVE_INFINITY;
+
+  const totalTrials = 250;
+  for (let trial = 0; trial < totalTrials; trial++) {
+    const selected: Player[] = [];
+    const usedIds = new Set<string>();
+    const clubCounts: Record<string, number> = {};
+
+    const pickCount = (candidates: Player[], neededCount: number, maxValHint?: number) => {
+      const shuffled = shuffle(candidates);
+      const prioritized = maxValHint
+        ? [
+            ...shuffled.filter((p) => p.marketValue >= 500_000 && p.marketValue <= maxValHint),
+            ...shuffled.filter((p) => p.marketValue < 500_000 || p.marketValue > maxValHint),
+          ]
+        : shuffled;
+
+      let added = 0;
+      for (const p of prioritized) {
+        if (added >= neededCount) break;
+        if (!usedIds.has(p.id) && (clubCounts[p.clubId] || 0) < maxClubLimit) {
+          selected.push(p);
+          usedIds.add(p.id);
+          clubCounts[p.clubId] = (clubCounts[p.clubId] || 0) + 1;
+          added++;
+        }
+      }
+
+      if (added < neededCount) {
+        for (const p of prioritized) {
+          if (added >= neededCount) break;
+          if (!usedIds.has(p.id)) {
+            selected.push(p);
+            usedIds.add(p.id);
+            clubCounts[p.clubId] = (clubCounts[p.clubId] || 0) + 1;
+            added++;
+          }
+        }
+      }
+    };
+
+    // Selectăm primii 10 jucători (1 GK, dist.defs DEF, dist.mids MID, dist.fwds - 1 FWD)
+    pickCount(gks, 1, 1_300_000);
+    pickCount(defs, dist.defs, 1_300_000);
+    pickCount(mids, dist.mids, 1_400_000);
+    if (dist.fwds > 1) {
+      pickCount(fwds, dist.fwds - 1, 1_400_000);
+    }
+
+    // Pentru al 11-lea jucător (ultimul FWD), căutăm candidatul care aduce suma cât mai aproape de 10.000.000€
+    const partialSum = selected.reduce((sum, p) => sum + (p.marketValue || 0), 0);
+    const targetLastValue = STARTER_SQUAD_TARGET_VALUE - partialSum;
+
+    const eligibleLastFwds = fwds.filter(
+      (p) => !usedIds.has(p.id) && (clubCounts[p.clubId] || 0) < maxClubLimit
+    );
+    const lastCandidates =
+      eligibleLastFwds.length > 0
+        ? eligibleLastFwds
+        : fwds.filter((p) => !usedIds.has(p.id));
+
+    if (lastCandidates.length > 0) {
+      const sortedByTarget = shuffle(lastCandidates).sort(
+        (a, b) =>
+          Math.abs(a.marketValue - targetLastValue) -
+          Math.abs(b.marketValue - targetLastValue)
+      );
+      const chosenLast = sortedByTarget[0];
+      selected.push(chosenLast);
+      usedIds.add(chosenLast.id);
+    }
+
+    if (selected.length < 11) {
+      for (const p of shuffle(pool)) {
+        if (!usedIds.has(p.id)) {
+          selected.push(p);
+          usedIds.add(p.id);
+          if (selected.length === 11) break;
+        }
+      }
+    }
+
+    if (selected.length === 11) {
+      const totalVal = selected.reduce((sum, p) => sum + (p.marketValue || 0), 0);
+      const diff = Math.abs(totalVal - STARTER_SQUAD_TARGET_VALUE);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestSquad = selected;
+        if (diff === 0) break;
+      }
+    }
+  }
+
+  return bestSquad.slice(0, 11);
+}
+
+/**
+ * Construiește așezarea tactică (formația + cele 11 posturi din teren) din cei 11 jucători
+ * ai pachetului de debut (1 GK + 3-4 DEF + 3-5 MID + 1-3 FWD = 11 titulari).
+ */
+export function resolveStarterFormationAndSlots(
+  squadPlayers: Player[],
+  existingBenchIds: string[] = []
+): {
+  formation: TacticalFormation;
+  startingSlots: Record<string, string | null>;
+  benchPlayerIds: string[];
+  captainPlayerId: string | null;
+} {
+  const gk = squadPlayers.find((p) => p.position === 'GK') || squadPlayers[0];
+  const defs = squadPlayers.filter((p) => p.position === 'DEF' && p.id !== gk?.id);
+  const mids = squadPlayers.filter((p) => p.position === 'MID' && p.id !== gk?.id);
+  const fwds = squadPlayers.filter((p) => p.position === 'FWD' && p.id !== gk?.id);
+
+  let formation: TacticalFormation = '4-4-2';
+  if (defs.length === 3 && mids.length === 4 && fwds.length >= 3) {
+    formation = '3-4-3';
+  } else if (defs.length === 3 && mids.length >= 5 && fwds.length === 2) {
+    formation = '3-5-2';
+  } else if (defs.length >= 4 && mids.length === 3 && fwds.length >= 3) {
+    formation = '4-3-3';
+  } else if (defs.length >= 4 && mids.length >= 5 && fwds.length === 1) {
+    formation = '4-5-1';
+  } else if (defs.length === 3) {
+    formation = fwds.length >= 3 ? '3-4-3' : '3-5-2';
+  } else {
+    formation = '4-4-2';
+  }
+
+  const formationConfig = FORMATIONS[formation];
+  const startingSlots: Record<string, string | null> = {};
+  const availGk = gk ? [gk] : [];
+  const availDefs = [...defs];
+  const availMids = [...mids];
+  const availFwds = [...fwds];
+  const assignedIds = new Set<string>();
+
+  formationConfig.slots.forEach((slot) => {
+    let chosen: Player | undefined;
+    if (slot.position === 'GK') chosen = availGk.shift();
+    else if (slot.position === 'DEF') chosen = availDefs.shift();
+    else if (slot.position === 'MID') chosen = availMids.shift();
+    else if (slot.position === 'FWD') chosen = availFwds.shift();
+
+    if (chosen) {
+      startingSlots[slot.slotId] = chosen.id;
+      assignedIds.add(chosen.id);
+    } else {
+      startingSlots[slot.slotId] = null;
+    }
+  });
+
+  // Dacă vreun slot a rămas liber din cauza unui pool atipic, îl completăm cu jucătorii rămași
+  const leftoverPlayers = squadPlayers.filter((p) => !assignedIds.has(p.id));
+  formationConfig.slots.forEach((slot) => {
+    if (!startingSlots[slot.slotId] && leftoverPlayers.length > 0) {
+      const next = leftoverPlayers.shift()!;
+      startingSlots[slot.slotId] = next.id;
+      assignedIds.add(next.id);
+    }
+  });
+
+  const extraFromSquad = squadPlayers
+    .filter((p) => !assignedIds.has(p.id))
+    .map((p) => p.id);
+  const benchPlayerIds = Array.from(
+    new Set([...existingBenchIds, ...extraFromSquad].filter((id) => Boolean(id) && !assignedIds.has(id)))
+  ).slice(0, 5);
+
+  const captainPlayerId = Array.from(assignedIds)[0] || null;
+
+  return {
+    formation,
+    startingSlots,
+    benchPlayerIds,
+    captainPlayerId,
+  };
+}
+

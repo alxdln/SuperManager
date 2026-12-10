@@ -1,0 +1,272 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  SCORING_RULES,
+  calculateEventPoints,
+  calculateContextualPoints,
+  calculateLivePointsFromSportmonks,
+  formatCurrency,
+  formatFullCurrency,
+  calculatePlayerRating,
+} from '../src/utils/scoringEngine.ts';
+import {
+  generateRandomStarterSquad,
+  resolveStarterFormationAndSlots,
+  STARTER_SQUAD_TARGET_VALUE,
+} from '../src/data/superligaAll16ClubsPlayers.ts';
+
+describe('SuperManager Scoring Engine Tests', () => {
+  describe('Event Points Calculation', () => {
+    it('should award correct points for attacking events', () => {
+      assert.equal(calculateEventPoints('goal'), 50);
+      assert.equal(calculateEventPoints('assist'), 25);
+      assert.equal(calculateEventPoints('shot_on_target'), 10);
+      assert.equal(calculateEventPoints('key_pass'), 5);
+      assert.equal(calculateEventPoints('dribble_success'), 5);
+      assert.equal(calculateEventPoints('penalty_won'), 25);
+      assert.equal(calculateEventPoints('pass_forward'), 1);
+      assert.equal(calculateEventPoints('long_pass'), 3);
+      assert.equal(calculateEventPoints('cross_successful'), 3);
+    });
+
+    it('should deduct correct points for attacking mistakes', () => {
+      assert.equal(calculateEventPoints('pass_error'), -1);
+      assert.equal(calculateEventPoints('dispossessed'), -3);
+      assert.equal(calculateEventPoints('shot_missed'), -3);
+      assert.equal(calculateEventPoints('big_chance_missed'), -25);
+      assert.equal(calculateEventPoints('penalty_missed'), -30);
+    });
+
+    it('should award correct points for defensive events', () => {
+      assert.equal(calculateEventPoints('tackle'), 3);
+      assert.equal(calculateEventPoints('clearance'), 3);
+      assert.equal(calculateEventPoints('interception'), 3);
+      assert.equal(calculateEventPoints('duel_won'), 3);
+      assert.equal(calculateEventPoints('aerial_won'), 3);
+      assert.equal(calculateEventPoints('shot_blocked'), 3);
+      assert.equal(calculateEventPoints('goal_line_clearance'), 25);
+    });
+
+    it('should deduct correct points for defensive mistakes and discipline', () => {
+      assert.equal(calculateEventPoints('duel_lost'), -3);
+      assert.equal(calculateEventPoints('aerial_lost'), -1);
+      assert.equal(calculateEventPoints('dribbled_past'), -3);
+      assert.equal(calculateEventPoints('error_lead_to_goal'), -25);
+      assert.equal(calculateEventPoints('foul'), -3);
+      assert.equal(calculateEventPoints('yellow_card'), -15);
+      assert.equal(calculateEventPoints('red_card'), -50);
+      assert.equal(calculateEventPoints('penalty_conceded'), -25);
+    });
+
+    it('should award correct points for goalkeeper actions', () => {
+      assert.equal(calculateEventPoints('save'), 5);
+      assert.equal(calculateEventPoints('save_in_box'), 10);
+      assert.equal(calculateEventPoints('punch'), 3);
+      assert.equal(calculateEventPoints('keeper_sweeper'), 5);
+      assert.equal(calculateEventPoints('high_claim'), 3);
+    });
+  });
+
+  describe('Contextual Points Calculation', () => {
+    it('should award starter bonus and minutes bonus for 90 minutes played', () => {
+      const result = calculateContextualPoints({
+        position: 'MID',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 2,
+        teamGoalsAgainst: 1,
+        isFinished: true,
+      });
+
+      assert.equal(result.starterBonus, 5);
+      assert.equal(result.minutesBonus, 9); // Math.floor(90 / 10) * 1 = 9p
+      assert.equal(result.matchResultBonus, 15); // Win (+15p)
+    });
+
+    it('should award substitute bonus when entering from bench', () => {
+      const result = calculateContextualPoints({
+        position: 'FWD',
+        minutesPlayed: 25,
+        isStarter: false,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 1,
+        isFinished: true,
+      });
+
+      assert.equal(result.starterBonus, 3); // substitute bonus = +3p
+      assert.equal(result.minutesBonus, 2); // Math.floor(25 / 10) = 2p
+      assert.equal(result.matchResultBonus, 5); // Draw (+5p)
+    });
+
+    it('should award clean sheet bonus only to GK and DEF when conceded is 0 and >= 60 min', () => {
+      const gkResult = calculateContextualPoints({
+        position: 'GK',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 0,
+        isFinished: true,
+      });
+      assert.equal(gkResult.cleanSheetPoints, 30);
+
+      const defResult = calculateContextualPoints({
+        position: 'DEF',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 0,
+        isFinished: true,
+      });
+      assert.equal(defResult.cleanSheetPoints, 15);
+
+      const midResult = calculateContextualPoints({
+        position: 'MID',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 0,
+        isFinished: true,
+      });
+      assert.equal(midResult.cleanSheetPoints, 0);
+
+      const shortDefResult = calculateContextualPoints({
+        position: 'DEF',
+        minutesPlayed: 45,
+        isStarter: true,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 0,
+        isFinished: true,
+      });
+      assert.equal(shortDefResult.cleanSheetPoints, 0); // Under 60 min = 0p clean sheet
+    });
+
+    it('should handle match results correctly (Win, Draw, Loss)', () => {
+      const win = calculateContextualPoints({
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 3,
+        teamGoalsAgainst: 0,
+        isFinished: true,
+      });
+      assert.equal(win.matchResultBonus, 15);
+
+      const draw = calculateContextualPoints({
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 2,
+        teamGoalsAgainst: 2,
+        isFinished: true,
+      });
+      assert.equal(draw.matchResultBonus, 5);
+
+      const loss = calculateContextualPoints({
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 0,
+        teamGoalsAgainst: 2,
+        isFinished: true,
+      });
+      assert.equal(loss.matchResultBonus, -15);
+    });
+
+    it('should return 0 contextual points when minutesPlayed is 0 for every position and result', () => {
+      for (const position of ['GK', 'DEF', 'MID', 'FWD'] as const) {
+        for (const isStarter of [false, true]) {
+          for (const [teamGoalsFor, teamGoalsAgainst] of [
+            [2, 0],
+            [1, 1],
+            [0, 3],
+          ]) {
+            const res = calculateContextualPoints({
+              position,
+              minutesPlayed: 0,
+              isStarter,
+              teamGoalsFor,
+              teamGoalsAgainst,
+              isFinished: true,
+            });
+            assert.equal(res.totalContextualPoints, 0);
+            assert.equal(res.cleanSheetPoints, 0);
+            assert.equal(res.starterBonus, 0);
+            assert.equal(res.minutesBonus, 0);
+            assert.equal(res.matchResultBonus, 0);
+            assert.equal(res.teamScoredPoints, 0);
+            assert.equal(res.teamConcededPoints, 0);
+          }
+        }
+      }
+    });
+  });
+
+  describe('Sportmonks Actions Points Calculation', () => {
+    it('should correctly sum action points from Sportmonks feed items', () => {
+      const details = [
+        { type_id: 52, value: 1 }, // Goal: +50p
+        { type_id: 79, value: 1 }, // Assist: +25p
+        { type_id: 86, value: 2 }, // Shots on target: 2 * 10 = +20p
+        { type_id: 116, value: 30 }, // Accurate passes: 30 * 1 = +30p
+        { type_id: 84, value: 1 }, // Yellow card: -15p
+      ];
+
+      const points = calculateLivePointsFromSportmonks(details);
+      // 50 + 25 + 20 + 30 - 15 = 110
+      assert.equal(points, 110);
+    });
+
+    it('should apply red card penalty of -50p without double counting', () => {
+      const details = [
+        { type_id: 52, value: 1 }, // Goal: +50p
+        { type_id: 83, value: 1 }, // Red card: -50p
+      ];
+      const points = calculateLivePointsFromSportmonks(details);
+      assert.equal(points, 0);
+    });
+  });
+
+  describe('Currency and Rating Utilities', () => {
+    it('should format currency values with thousand separators in Romanian format', () => {
+      assert.equal(formatCurrency(5000000), '€5.000.000');
+      assert.equal(formatCurrency(1250000), '€1.250.000');
+      assert.equal(formatFullCurrency(750000), '€750.000');
+    });
+
+    it('should compute player rating scale from matchday points', () => {
+      assert.equal(calculatePlayerRating({ pointsMatchday: -5 } as any), 5.5);
+      assert.equal(calculatePlayerRating({ pointsMatchday: 10 } as any), 6.2);
+      assert.equal(calculatePlayerRating({ pointsMatchday: 20 } as any), 7.4);
+      assert.equal(calculatePlayerRating({ pointsMatchday: 30 } as any), 8.3);
+      assert.equal(calculatePlayerRating({ pointsMatchday: 40 } as any), 9.1);
+      assert.equal(calculatePlayerRating({ pointsMatchday: 55 } as any), 9.8);
+    });
+  });
+
+  describe('Starter Squad Generator (11 jucători / 10M EUR)', () => {
+    it('should always generate 11 players (1 GK, 3-4 DEF, 3-5 MID, 1-3 FWD) valued ~10M EUR', () => {
+      for (let i = 0; i < 15; i++) {
+        const squad = generateRandomStarterSquad(undefined, { maxSameClubPlayers: 3 });
+        assert.equal(squad.length, 11);
+
+        const gks = squad.filter((p) => p.position === 'GK').length;
+        const defs = squad.filter((p) => p.position === 'DEF').length;
+        const mids = squad.filter((p) => p.position === 'MID').length;
+        const fwds = squad.filter((p) => p.position === 'FWD').length;
+
+        assert.equal(gks, 1);
+        assert.ok(defs >= 3 && defs <= 4, `Expected 3-4 DEF, got ${defs}`);
+        assert.ok(mids >= 3 && mids <= 5, `Expected 3-5 MID, got ${mids}`);
+        assert.ok(fwds >= 1 && fwds <= 3, `Expected 1-3 FWD, got ${fwds}`);
+        assert.equal(defs + mids + fwds, 10);
+
+        const totalValue = squad.reduce((sum, p) => sum + p.marketValue, 0);
+        assert.ok(
+          Math.abs(totalValue - STARTER_SQUAD_TARGET_VALUE) <= 1_500_000,
+          `Expected starter value ~10M EUR, got ${totalValue}`
+        );
+
+        const resolved = resolveStarterFormationAndSlots(squad);
+        const filledSlots = Object.values(resolved.startingSlots).filter(Boolean);
+        assert.equal(filledSlots.length, 11);
+      }
+    });
+  });
+});

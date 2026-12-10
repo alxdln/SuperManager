@@ -1,0 +1,167 @@
+{
+  "entities": {
+    "GlobalPlayer": {
+      "title": "GlobalPlayer",
+      "description": "Fotbalist din baza de date globală Superliga cu cele 6 atribute esențiale",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID unic jucător"
+        },
+        "sportmonksId": {
+          "type": "number",
+          "description": "ID-ul oficial al jucătorului din API Sportmonks"
+        },
+        "name": {
+          "type": "string",
+          "description": "Numele complet al fotbalistului",
+          "maxLength": 100
+        },
+        "clubId": {
+          "type": "string",
+          "description": "ID-ul clubului din Superliga",
+          "maxLength": 50
+        },
+        "position": {
+          "type": "string",
+          "description": "Poziția fotbalistului (GK, DEF, MID, FWD)",
+          "enum": ["GK", "DEF", "MID", "FWD"]
+        },
+        "nationality": {
+          "type": "string",
+          "description": "Naționalitatea fotbalistului",
+          "maxLength": 50
+        },
+        "avatar": {
+          "type": "string",
+          "description": "URL avatar sau poză fotbalist",
+          "maxLength": 500
+        },
+        "marketValue": {
+          "type": "number",
+          "description": "Cota Transfermarkt de piață în euro"
+        },
+        "pointsTotal": {
+          "type": "number",
+          "description": "Punctajul fantasy total acumulat calculat automat"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp actualizare document"
+        }
+      },
+      "required": ["id", "name", "clubId", "position", "nationality", "avatar", "marketValue"]
+    },
+    "CustomPlayer": {
+      "title": "CustomPlayer",
+      "description": "Jucător adăugat manual în baza de date pentru teste și extindere loturi",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID unic jucător"
+        },
+        "sportmonksId": {
+          "type": "number",
+          "description": "ID-ul oficial al jucătorului din API Sportmonks"
+        },
+        "name": {
+          "type": "string",
+          "description": "Numele complet al fotbalistului",
+          "maxLength": 100
+        },
+        "clubId": {
+          "type": "string",
+          "description": "ID-ul clubului din Superliga",
+          "maxLength": 50
+        },
+        "position": {
+          "type": "string",
+          "description": "Poziția fotbalistului (GK, DEF, MID, FWD)",
+          "enum": ["GK", "DEF", "MID", "FWD"]
+        },
+        "nationality": {
+          "type": "string",
+          "description": "Naționalitatea fotbalistului",
+          "maxLength": 50
+        },
+        "avatar": {
+          "type": "string",
+          "description": "URL avatar sau poză fotbalist",
+          "maxLength": 500
+        },
+        "marketValue": {
+          "type": "number",
+          "description": "Cota de piață în euro"
+        },
+        "pointsTotal": {
+          "type": "number",
+          "description": "Punctajul total acumulat"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp actualizare document"
+        }
+      },
+      "required": ["id", "name", "clubId", "position", "nationality", "avatar", "marketValue"]
+    },
+    "DeletedPlayer": {
+      "title": "DeletedPlayer",
+      "description": "ID-ul fotbaliștilor eliminați definitiv din baza de date a jocului",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID-ul fotbalistului eliminat"
+        },
+        "deletedAt": {
+          "type": "string",
+          "description": "Timestamp-ul ștergerii fotbalistului"
+        }
+      }
+    },
+    "Club": {
+      "title": "Club",
+      "description": "Club oficial din Superliga României",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "shortName": { "type": "string" },
+        "city": { "type": "string" },
+        "stadium": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "logoColor": { "type": "string" },
+        "secondaryColor": { "type": "string" },
+        "badgeText": { "type": "string" }
+      },
+      "required": ["id", "name", "shortName", "city", "stadium"]
+    }
+  },
+  "firestore": {
+    "/all_players/{playerId}": {
+      "schema": "GlobalPlayer",
+      "description": "Colecția de jucători oficiali editați și persistați global în Firestore"
+    },
+    "/custom_players/{playerId}": {
+      "schema": "CustomPlayer",
+      "description": "Colecția de jucători personalizați salvați în cloud Firestore"
+    },
+    "/deleted_players/{playerId}": {
+      "schema": "DeletedPlayer",
+      "description": "Colecția de jucători eliminați definitiv din joc pentru sincronizare globală"
+    },
+    "/clubs/{clubId}": {
+      "schema": "Club",
+      "description": "Colecția de cluburi din Superliga cu setări active/inactive și embleme oficiale"
+    },
+    "/live_matches/{docId}": {
+      "description": "Document centralizat live cu meciurile active și scorurile transmise către toți utilizatorii prin onSnapshot"
+    },
+    "/gameweek_scores/{docId}": {
+      "description": "Punctajele finale ale meciurilor încheiate pentru persistență permanentă chiar și după FT"
+    }
+  }
+}
