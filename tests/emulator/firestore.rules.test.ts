@@ -54,6 +54,24 @@ async function seed() {
     await setDoc(doc(db, 'league_requests', 'r1'), { leagueId: 'lg1', userId: 'bob', status: 'pending' });
     await setDoc(doc(db, 'league_news', 'n1'), { leagueId: 'lg1', title: 'Stire' });
     await setDoc(doc(db, 'transfer_market', 't1'), { sellerId: 'alice', playerId: 'p1' });
+    await setDoc(doc(db, 'market_bids', 't1_bob'), {
+      id: 't1_bob',
+      itemId: 't1',
+      leagueId: 'lg1',
+      playerId: 'p1',
+      sellerId: 'alice',
+      bidderId: 'bob',
+      amount: 1200000,
+    });
+    await setDoc(doc(db, 'market_bids', 't_league_alice'), {
+      id: 't_league_alice',
+      itemId: 't_league',
+      leagueId: 'lg1',
+      playerId: 'p2',
+      sellerId: 'superliga_lpf',
+      bidderId: 'alice',
+      amount: 1400000,
+    });
     await setDoc(doc(db, 'transactions', 'tx_alice'), { userId: 'alice', amount: 100 });
     await setDoc(doc(db, 'transactions', 'tx_bob'), { userId: 'bob', amount: 50 });
     await setDoc(doc(db, 'squads', 'alice'), { playerIds: ['p1'] });
@@ -296,6 +314,45 @@ describe('Reguli Firestore (conform specificatiei)', () => {
     test('NEGATIV: scriere de admin din client', async () => {
       await assertFails(
         setDoc(doc(admin(), 'gameweek_lineups', 'gw_1', 'lineups', 'alice'), { formation: '4-3-3' })
+      );
+    });
+  });
+
+  describe('market_bids (oferte secrete, doar Cloud Functions)', () => {
+    test('POZITIV: ofertantul isi citeste propria oferta (atat pe listare de manager cat si pe listare a ligii)', async () => {
+      await assertSucceeds(getDoc(doc(bob(), 'market_bids', 't1_bob')));
+      await assertSucceeds(getDoc(doc(alice(), 'market_bids', 't_league_alice')));
+    });
+    test('POZITIV: vanzatorul listarii citeste ofertele primite pe jucatorul sau', async () => {
+      await assertSucceeds(getDoc(doc(alice(), 'market_bids', 't1_bob')));
+    });
+    test('POZITIV: adminul citeste orice oferta', async () => {
+      await assertSucceeds(getDoc(doc(admin(), 'market_bids', 't_league_alice')));
+    });
+    test('NEGATIV: alt manager NU poate citi oferta altcuiva pe o listare a ligii', async () => {
+      await assertFails(getDoc(doc(bob(), 'market_bids', 't_league_alice')));
+    });
+    test('NEGATIV: un tert NU poate citi oferta de pe listarea altui manager', async () => {
+      await assertFails(
+        getDoc(doc(env.authenticatedContext('mallory').firestore(), 'market_bids', 't1_bob'))
+      );
+    });
+    test('NEGATIV: neautentificat nu citeste', async () => {
+      await assertFails(getDoc(doc(anon(), 'market_bids', 't1_bob')));
+    });
+    test('NEGATIV: clientul (ofertant, vanzator sau admin) nu poate scrie/modifica/sterge direct', async () => {
+      await assertFails(
+        setDoc(doc(bob(), 'market_bids', 't_league_bob'), {
+          itemId: 't_league',
+          sellerId: 'superliga_lpf',
+          bidderId: 'bob',
+          amount: 1000000,
+        })
+      );
+      await assertFails(updateDoc(doc(bob(), 'market_bids', 't1_bob'), { amount: 9999999 }));
+      await assertFails(deleteDoc(doc(alice(), 'market_bids', 't1_bob')));
+      await assertFails(
+        setDoc(doc(admin(), 'market_bids', 't1_bob'), { amount: 1 }, { merge: true })
       );
     });
   });

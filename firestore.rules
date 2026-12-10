@@ -72,6 +72,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Oferte secrete (sealed-bid) pe piata de transferuri:
+    // citire permisa doar ofertantului (bidderId), vanzatorului listarii (sellerId) sau adminului.
+    match /market_bids/{bidId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (
+          resource.data.get('bidderId', '') == request.auth.uid ||
+          resource.data.get('sellerId', '') == request.auth.uid
+        ))
+      );
+      allow write: if false;
+    }
+
     match /squads/{userId} {
       allow read: if isSignedIn();
       allow write: if false;

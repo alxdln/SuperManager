@@ -26,7 +26,8 @@ Legendă: **O** = proprietar, **S** = orice utilizator autentificat, **A** = adm
 |---|---|---|---|---|---|
 | `users/{uid}` | O, A | O (doar câmpuri de profil) | O (doar `name`, `teamName`, `avatar`, `favoriteClubId`) | F | Profilurile publice pentru clasamente sunt în `league_members`. |
 | `admins/{uid}` | O (doar propriul document) | – | – | – | Se scrie din Console sau de o funcție. |
-| `transfer_market/{id}` | S | F | F | F | Oferte, listări, clauze. |
+| `transfer_market/{id}` | S | F | F | F | Listări publice (fără oferte secrete ale managerilor). |
+| `market_bids/{bidId}` | O (`bidderId == uid`), vânzător (`sellerId == uid`), A | F | F | F | Oferte secrete (sealed-bid) per ofertant și listare. |
 | `transactions/{id}` | O (`userId == uid`), A | F | F | F | |
 | `squads/{uid}` | S | F | F | F | Loturile. Colecție nouă, înlocuiește `localStorage`. Citirea e publică pentru S, pentru că clasamentul arată loturile. |
 | `leagues/{id}` | S | F | F | F | |

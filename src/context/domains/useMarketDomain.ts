@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Player,
   UnifiedMarketItem,
+  MarketOfferEntry,
   Transaction,
   UserProfile,
   SquadState,
@@ -12,7 +13,10 @@ import { formatCurrency, formatFullCurrency } from '../../utils/scoringEngine';
 import {
   auth,
   subscribeToMarketListings,
+  subscribeToMyMarketBids,
+  subscribeToSellerReceivedBids,
   subscribeToUserTransactions,
+  type SecretMarketBidDoc,
   createMarketListingServer,
   placeMarketOfferServer,
   withdrawMarketOfferServer,
@@ -79,7 +83,9 @@ export function useMarketDomain({
   addNewsArticle,
   reloadMasterDataFromFirestore,
 }: UseMarketDomainProps) {
-  const [unifiedMarketItems, setUnifiedMarketItems] = useState<UnifiedMarketItem[]>([]);
+  const [rawMarketItems, setRawMarketItems] = useState<UnifiedMarketItem[]>([]);
+  const [mySecretBids, setMySecretBids] = useState<SecretMarketBidDoc[]>([]);
+  const [sellerReceivedBids, setSellerReceivedBids] = useState<SecretMarketBidDoc[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
 
   // Curățare chei vechi mock din localStorage (piața și tranzacțiile vin exclusiv din Firestore)
@@ -92,11 +98,13 @@ export function useMarketDomain({
     }
   }, []);
 
-  // Sincronizare în timp real exclusiv pentru listările ligii curente (`transfer_market` unde `leagueId == user.leagueId`)
-  // și pentru tranzacțiile utilizatorului (`transactions` unde `userId == user.id`)
+  // Sincronizare în timp real exclusiv pentru listările ligii curente (`transfer_market`),
+  // ofertele secrete (`market_bids` proprii + primite ca vânzător) și tranzacțiile utilizatorului
   useEffect(() => {
     if (!user.id || !auth.currentUser) {
-      setUnifiedMarketItems([]);
+      setRawMarketItems([]);
+      setMySecretBids([]);
+      setSellerReceivedBids([]);
       setTransactions([]);
       return;
     }
@@ -104,7 +112,7 @@ export function useMarketDomain({
     const unsubscribeMarket = subscribeToMarketListings(
       user.leagueId,
       (remoteMarket) => {
-        setUnifiedMarketItems(
+        setRawMarketItems(
           [...remoteMarket].sort(
             (a, b) => getListingTimestampMs(b) - getListingTimestampMs(a)
           )
@@ -112,6 +120,26 @@ export function useMarketDomain({
       },
       (err) => {
         console.error('[useMarketDomain] Eroare la sincronizarea transfer_market:', err);
+      }
+    );
+
+    const unsubscribeMyBids = subscribeToMyMarketBids(
+      user.id,
+      (bids) => {
+        setMySecretBids(bids);
+      },
+      (err) => {
+        console.error('[useMarketDomain] Eroare la sincronizarea propriilor oferte:', err);
+      }
+    );
+
+    const unsubscribeSellerBids = subscribeToSellerReceivedBids(
+      user.id,
+      (bids) => {
+        setSellerReceivedBids(bids);
+      },
+      (err) => {
+        console.error('[useMarketDomain] Eroare la sincronizarea ofertelor primite:', err);
       }
     );
 
@@ -131,9 +159,67 @@ export function useMarketDomain({
 
     return () => {
       unsubscribeMarket();
+      unsubscribeMyBids();
+      unsubscribeSellerBids();
       unsubscribeTx();
     };
   }, [user.id, user.leagueId]);
+
+  const unifiedMarketItems = useMemo(() => {
+    const myBidsByItem = new Map<string, MarketOfferEntry[]>();
+    for (const b of mySecretBids) {
+      const list = myBidsByItem.get(b.itemId) || [];
+      list.push({
+        id: b.id,
+        bidderId: b.bidderId,
+        bidderName: b.bidderName,
+        amount: b.amount,
+        time: b.time || 'chiar acum',
+        status: b.status || 'pending',
+      });
+      myBidsByItem.set(b.itemId, list);
+    }
+
+    const sellerBidsByItem = new Map<string, MarketOfferEntry[]>();
+    for (const b of sellerReceivedBids) {
+      const list = sellerBidsByItem.get(b.itemId) || [];
+      list.push({
+        id: b.id,
+        bidderId: b.bidderId,
+        bidderName: b.bidderName,
+        amount: b.amount,
+        time: b.time || 'chiar acum',
+        status: b.status || 'pending',
+      });
+      sellerBidsByItem.set(b.itemId, list);
+    }
+
+    return rawMarketItems.map((item) => {
+      if (user.id && item.sellerId === user.id) {
+        const receivedForItem = [...(sellerBidsByItem.get(item.id) || [])].sort(
+          (a, b) => b.amount - a.amount
+        );
+        const leagueGuarantees = (item.receivedOffers || []).filter(
+          (o) => o.bidderId === 'superliga_lpf'
+        );
+        const combinedOffers = [...receivedForItem, ...leagueGuarantees];
+        const maxAmount = Math.max(
+          item.leagueBaseOffer || item.currentBid,
+          ...combinedOffers.map((o) => o.amount)
+        );
+        return {
+          ...item,
+          currentBid: maxAmount,
+          receivedOffers: combinedOffers,
+        };
+      }
+
+      return {
+        ...item,
+        receivedOffers: myBidsByItem.get(item.id) || [],
+      };
+    });
+  }, [rawMarketItems, mySecretBids, sellerReceivedBids, user.id]);
 
   const placeMarketOffer = async (itemId: string, offerAmount: number) => {
     const item = unifiedMarketItems.find((i) => i.id === itemId);
@@ -150,13 +236,11 @@ export function useMarketDomain({
       };
     }
 
-    const minRequiredBid = item.highestBidderId ? item.currentBid + 1 : item.currentBid;
+    const minRequiredBid = item.leagueBaseOffer || item.currentBid;
     if (offerAmount < minRequiredBid) {
       return {
         success: false,
-        message: item.highestBidderId
-          ? `Oferta trebuie să fie mai mare decât oferta curentă (${formatCurrency(item.currentBid)})!`
-          : `Oferta trebuie să fie cel puțin egală cu prețul de pornire (${formatCurrency(item.currentBid)})!`,
+        message: `Oferta trebuie să fie cel puțin egală cu cota de pornire (${formatCurrency(minRequiredBid)})!`,
       };
     }
 
@@ -210,15 +294,15 @@ export function useMarketDomain({
       }
 
       addNotification({
-        title: 'Ofertă înregistrată!',
-        message: `Ai plasat o ofertă de ${formatCurrency(offerAmount)} pentru ${player.name}. Ești cel mai mare ofertant!`,
+        title: 'Ofertă secretă înregistrată!',
+        message: `Oferta ta secretă de ${formatCurrency(offerAmount)} pentru ${player.name} a fost înregistrată!`,
         type: 'auction',
       });
 
       return {
         success: true,
         clauseTriggered: false,
-        message: `Oferta ta de ${formatCurrency(offerAmount)} a fost înregistrată ca cea mai mare ofertă curentă!`,
+        message: `Oferta ta secretă de ${formatCurrency(offerAmount)} pentru ${player.name} a fost înregistrată!`,
       };
     } catch (err: any) {
       console.error('[useMarketDomain] Eroare la plasarea ofertei prin Cloud Function:', err);
@@ -515,7 +599,7 @@ export function useMarketDomain({
 
   return {
     unifiedMarketItems,
-    setUnifiedMarketItems,
+    setUnifiedMarketItems: setRawMarketItems,
     transactions,
     setTransactions,
     placeMarketOffer,

@@ -788,9 +788,9 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       // Comutam pe Utilizatorul B (cumparator)
       await signInWithEmailAndPassword(clientAuth, emailB, pass);
 
-      // NEGATIV: Oferta mai mica sau egala cu currentBid (2M)
+      // NEGATIV: Oferta mai mica decat cota de pornire / leagueBaseOffer (2M)
       await assert.rejects(
-        () => placeOffer({ itemId: listingIdOlaru, offerAmount: 2_000_000 }),
+        () => placeOffer({ itemId: listingIdOlaru, offerAmount: 1_900_000 }),
         (err: any) => err?.code === 'functions/invalid-argument'
       );
 
@@ -805,7 +805,7 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
         (err: any) => err?.code === 'functions/failed-precondition'
       );
 
-      // POZITIV: Utilizatorul B plaseaza o oferta valida de 2.5M (sub clauza de 4M)
+      // POZITIV: Utilizatorul B plaseaza o oferta secreta valida de 2.5M (sub clauza de 4M)
       const offerRes = await placeOffer({
         itemId: listingIdOlaru,
         offerAmount: 2_500_000,
@@ -813,16 +813,34 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       });
       assert.equal(offerRes.data.ok, true);
       assert.equal(offerRes.data.clauseTriggered, false);
-      assert.equal(offerRes.data.listing.currentBid, 2_500_000);
-      assert.equal(offerRes.data.listing.highestBidderId, uidB);
+      assert.equal(offerRes.data.offer.amount, 2_500_000);
+
+      // Documentul public `transfer_market` NU expune oferta lui B
+      const publicListingAfterBid = await getDoc(doc(clientDb, 'transfer_market', listingIdOlaru));
+      assert.equal(publicListingAfterBid.data()?.currentBid, 2_000_000);
+      assert.equal(publicListingAfterBid.data()?.highestBidderId, 'superliga_lpf');
+
+      // B isi vede propria oferta secreta in `market_bids`, iar C primeste permission-denied
+      const secretBidRef = doc(clientDb, 'market_bids', `${listingIdOlaru}_${uidB}`);
+      const bSecretSnap = await getDoc(secretBidRef);
+      assert.equal(bSecretSnap.exists(), true);
+      assert.equal(bSecretSnap.data()?.amount, 2_500_000);
+
+      await signInWithEmailAndPassword(clientAuth, emailC, pass);
+      await assert.rejects(() => getDoc(secretBidRef));
+      await signInWithEmailAndPassword(clientAuth, emailB, pass);
 
       // POZITIV: Utilizatorul B isi retrage oferta
       const withdrawRes = await withdrawOffer({ itemId: listingIdOlaru });
       assert.equal(withdrawRes.data.ok, true);
       assert.equal(withdrawRes.data.withdrawnAmount, 2_500_000);
       assert.equal(withdrawRes.data.listing.currentBid, 2_000_000);
+      const bBidsAfterWithdraw = await getDocs(
+        query(collection(clientDb, 'market_bids'), where('bidderId', '==', uidB))
+      );
+      assert.equal(bBidsAfterWithdraw.docs.some((d) => d.id === `${listingIdOlaru}_${uidB}`), false);
 
-      // POZITIV: Utilizatorul B plaseaza oferta 2.8M, iar vanzatorul A o refuza
+      // POZITIV: Utilizatorul B plaseaza oferta 2.8M, iar vanzatorul A o vede si o refuza
       const offerRes2 = await placeOffer({
         itemId: listingIdOlaru,
         offerAmount: 2_800_000,
@@ -830,12 +848,20 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       const offerIdToRefuse = offerRes2.data.offer.id;
 
       await signInWithEmailAndPassword(clientAuth, emailA, pass);
+      const sellerBidSnap = await getDoc(secretBidRef);
+      assert.equal(sellerBidSnap.exists(), true);
+      assert.equal(sellerBidSnap.data()?.amount, 2_800_000);
+
       const refuseRes = await refuseOffer({
         itemId: listingIdOlaru,
         offerId: offerIdToRefuse,
       });
       assert.equal(refuseRes.data.ok, true);
       assert.equal(refuseRes.data.listing.currentBid, 2_000_000);
+      const sellerBidsAfterRefuse = await getDocs(
+        query(collection(clientDb, 'market_bids'), where('sellerId', '==', uidA))
+      );
+      assert.equal(sellerBidsAfterRefuse.docs.some((d) => d.id === `${listingIdOlaru}_${uidB}`), false);
     });
 
     it('POZITIV & NEGATIV: acceptMarketOffer executa atomic transferul intre A si B', async () => {
@@ -4725,10 +4751,10 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       );
       const lSell2AfterReject = await getDoc(doc(clientDb, 'transfer_market', lSell2.data.listing.id));
       assert.equal(lSell2AfterReject.exists(), true);
-      assert.equal(
-        (lSell2AfterReject.data()?.receivedOffers || []).some((o: any) => o.id === brokeOfferId),
-        false
+      const sellerBidsAfterReject = await getDocs(
+        query(collection(clientDb, 'market_bids'), where('sellerId', '==', uSeller))
       );
+      assert.equal(sellerBidsAfterReject.docs.some((d) => d.id === brokeOfferId), false);
       assert.equal((await getDoc(doc(clientDb, 'leagues', lgId, 'owned_players', `${t4Tag}_m_sell2`))).data()?.ownerId, uSeller);
 
       // 8b. acceptMarketOffer VALID: BuyerValid ofera 1.9M pe lSell1, Seller accepta -> owned_players + squadValue recalculat la ambii
@@ -4981,27 +5007,27 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.deepEqual(sqDet1.startingSlots, sqDet2.startingSlots);
       assert.equal(sqDet1.squadValue, sqDet2.squadValue);
 
-      // 15. Licitatie isLeagueListing care are deja o oferta umana NU poate fi preluata/stearsa la onboarding
+      // 15. Licitatie isLeagueListing care are deja o oferta secreta in `market_bids` NU poate fi preluata/stearsa la onboarding
       const hotListingDoc = mktSnap1.docs.find((d: any) => {
         const pid = d.data().playerId;
         return !sqDet1.playerIds.includes(pid);
       });
       assert.ok(hotListingDoc);
       const hotPlayerId = hotListingDoc.data().playerId;
-      await hotListingDoc.ref.update({
-        highestBidderId: 'det_u1',
-        highestBidderName: 'Bidder Det 1',
-        currentBid: Number(hotListingDoc.data().currentBid) + 50_000,
-        receivedOffers: [
-          {
-            id: 'off_hot_1',
-            bidderId: 'det_u1',
-            bidderName: 'Bidder Det 1',
-            amount: Number(hotListingDoc.data().currentBid) + 50_000,
-            time: 'chiar acum',
-            status: 'pending',
-          },
-        ],
+      const hotBidId = `${hotListingDoc.id}_det_u1`;
+      await adminDb.collection('market_bids').doc(hotBidId).set({
+        id: hotBidId,
+        itemId: hotListingDoc.id,
+        leagueId: lgDet1,
+        playerId: hotPlayerId,
+        sellerId: 'superliga_lpf',
+        bidderId: 'det_u1',
+        bidderName: 'Bidder Det 1',
+        amount: Number(hotListingDoc.data().currentBid) + 50_000,
+        time: 'chiar acum',
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       });
 
       const catHot = await prepareStarterCatalogBeforeTx(adminDb, lgDet1);
@@ -5021,7 +5047,8 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(sqHot.playerIds.includes(hotPlayerId), false);
       const hotAfter = await hotListingDoc.ref.get();
       assert.equal(hotAfter.exists, true);
-      assert.equal(hotAfter.data()?.highestBidderId, 'det_u1');
+      assert.equal(hotAfter.data()?.highestBidderId, null);
+      assert.equal((await adminDb.collection('market_bids').doc(hotBidId).get()).exists, true);
     });
 
     it('16. REIMPORT MASTER DB: runSuperligaMasterDatabaseImport repara loturile, elimina listari conflictuale si reconstruieste owned_players', async () => {
@@ -5548,15 +5575,24 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
 
       const liveListingAfterBids = await targetListingRef.get();
       assert.equal(liveListingAfterBids.exists, true);
-      assert.equal(liveListingAfterBids.data()?.highestBidderId, uidB);
-      assert.equal(liveListingAfterBids.data()?.currentBid, offerB);
+      assert.equal(liveListingAfterBids.data()?.highestBidderId, null);
+      assert.equal(liveListingAfterBids.data()?.currentBid, targetBaseMv);
+      assert.deepEqual(liveListingAfterBids.data()?.receivedOffers, []);
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${targetListingId}_${uidA}`).get()).data()?.amount,
+        offerA
+      );
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${targetListingId}_${uidB}`).get()).data()?.amount,
+        offerB
+      );
       assert.equal((await adminDb.collection('users').doc(uidB).get()).data()?.budget, 50_000_000);
       assert.equal(
         (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc(targetPlayerId).get()).exists,
         false
       );
 
-      // Expiram licitatia -> Manager B câștigă la settleExpiredMarketListings și liga este reumplută la 14
+      // Expiram licitatia -> Manager B câștigă la settleExpiredMarketListings, toate `market_bids` se șterg și liga este reumplută la 14
       await targetListingRef.set({ expiresAt: Date.now() - 5_000 }, { merge: true });
       await signInWithEmailAndPassword(clientAuth, emailA, pass);
       const settleAfterAuction = await settleAdminFn({});
@@ -5564,6 +5600,14 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.ok(settleAfterAuction.data.settledCount >= 1);
 
       assert.equal((await targetListingRef.get()).exists, false);
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${targetListingId}_${uidA}`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${targetListingId}_${uidB}`).get()).exists,
+        false
+      );
       assert.equal(
         (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc(targetPlayerId).get()).data()?.ownerId,
         uidB
@@ -5623,6 +5667,209 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       );
       assert.equal((await adminDb.collection('users').doc(uidA).get()).data()?.budget, buyerBeforeBudget - clausePrice);
       assert.equal((await adminDb.collection('users').doc(uidB).get()).data()?.budget, sellerBeforeBudget + clausePrice);
+    });
+
+    it('SEALED-BID: oferta mai mica dupa o oferta mai mare reuseste, este invizibila altor manageri si castiga suma maxima la expirare + migrare legacy', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const pass = 'Parola123!';
+      const tag = `sb_${Date.now()}`;
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+      const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
+      const joinLeagueFn = httpsCallable<any, any>(clientFunctions, 'joinLeagueByCode');
+      const saveStarterFn = httpsCallable<any, any>(clientFunctions, 'saveStarterSquad');
+      const placeOfferFn = httpsCallable<any, any>(clientFunctions, 'placeMarketOffer');
+      const settleAdminFn = httpsCallable<any, any>(clientFunctions, 'settleExpiredMarketListings');
+
+      // Seed jucatori pentru 2 loturi (popularea jucatorilor tinta se face DUPA generarea loturilor de start, ca sa ramana garantat liberi)
+      const seedBatch = adminDb.batch();
+      for (const entry of [
+        { pos: 'GK', count: 4 },
+        { pos: 'DEF', count: 8 },
+        { pos: 'MID', count: 8 },
+        { pos: 'FWD', count: 8 },
+      ] as const) {
+        for (let i = 0; i < entry.count; i++) {
+          const pId = `${tag}_${entry.pos.toLowerCase()}_${i}`;
+          seedBatch.set(adminDb.collection('all_players').doc(pId), {
+            id: pId,
+            name: `SB ${entry.pos} ${i}`,
+            clubId: ['fcsb', 'cfr', 'rapid', 'dinamo', 'craiova'][i % 5],
+            position: entry.pos,
+            marketValue: 900_000,
+            isActive: true,
+          });
+        }
+      }
+      await seedBatch.commit();
+
+      const emailA = `${tag}_a@supermanager.ro`;
+      const credA = await createUserWithEmailAndPassword(clientAuth, emailA, pass);
+      const uidA = credA.user.uid;
+      await initUserFn({ name: 'Sealed A', teamName: 'Sealed A FC' });
+      const lgRes = await createLeagueFn({
+        name: 'Liga Sealed Bid',
+        startingBudget: 20_000_000,
+        maxSameClubPlayers: 5,
+      });
+      const lgId = lgRes.data.league.id;
+      const lgCode = lgRes.data.league.code;
+      await saveStarterFn({});
+
+      const emailB = `${tag}_b@supermanager.ro`;
+      const credB = await createUserWithEmailAndPassword(clientAuth, emailB, pass);
+      const uidB = credB.user.uid;
+      await initUserFn({ name: 'Sealed B', teamName: 'Sealed B FC' });
+      await joinLeagueFn({ code: lgCode });
+      await saveStarterFn({});
+
+      const sealedPlayerId = `${tag}_sealed_star`;
+      const legacyPlayerId = `${tag}_legacy_mig`;
+      const targetSeedBatch = adminDb.batch();
+      targetSeedBatch.set(adminDb.collection('all_players').doc(sealedPlayerId), {
+        id: sealedPlayerId,
+        name: 'Sealed Bid Star',
+        clubId: 'fcsb',
+        position: 'MID',
+        marketValue: 1_000_000,
+        isActive: true,
+      });
+      targetSeedBatch.set(adminDb.collection('all_players').doc(legacyPlayerId), {
+        id: legacyPlayerId,
+        name: 'Legacy Migrate Star',
+        clubId: 'cfr',
+        position: 'FWD',
+        marketValue: 1_000_000,
+        isActive: true,
+      });
+      await targetSeedBatch.commit();
+
+      await Promise.all([
+        adminDb.collection('users').doc(uidA).set({ budget: 20_000_000 }, { merge: true }),
+        adminDb.collection('users').doc(uidB).set({ budget: 20_000_000 }, { merge: true }),
+        adminDb.collection('admins').doc(uidA).set({ email: emailA }),
+      ]);
+
+      const sealedItemId = `${lgId}_${sealedPlayerId}`;
+      const legacyItemId = `${lgId}_${legacyPlayerId}`;
+      const nowIso = new Date().toISOString();
+
+      await Promise.all([
+        adminDb.collection('transfer_market').doc(sealedItemId).set({
+          id: sealedItemId,
+          leagueId: lgId,
+          playerId: sealedPlayerId,
+          isLeagueListing: true,
+          sellerId: 'superliga_lpf',
+          sellerName: 'Superliga României',
+          currentBid: 1_000_000,
+          highestBidderId: null,
+          highestBidderName: null,
+          minAskingPrice: null,
+          leagueBaseOffer: 1_000_000,
+          expiresAt: Date.now() + 3600_000,
+          bidHistory: [],
+          receivedOffers: [],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }),
+        adminDb.collection('transfer_market').doc(legacyItemId).set({
+          id: legacyItemId,
+          leagueId: lgId,
+          playerId: legacyPlayerId,
+          isLeagueListing: true,
+          sellerId: 'superliga_lpf',
+          sellerName: 'Superliga României',
+          currentBid: 1_300_000,
+          highestBidderId: uidB,
+          highestBidderName: 'Sealed B FC',
+          minAskingPrice: null,
+          leagueBaseOffer: 1_000_000,
+          expiresAt: Date.now() + 3600_000,
+          bidHistory: [{ bidderId: uidB, bidderName: 'Sealed B FC', amount: 1_300_000, time: 'vechi' }],
+          receivedOffers: [
+            {
+              id: 'off_legacy_b',
+              bidderId: uidB,
+              bidderName: 'Sealed B FC',
+              amount: 1_300_000,
+              time: 'vechi',
+              status: 'pending',
+            },
+          ],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }),
+      ]);
+
+      // 1. Manager A ofertează 1.400.000 €
+      await signInWithEmailAndPassword(clientAuth, emailA, pass);
+      const bidARes = await placeOfferFn({ itemId: sealedItemId, offerAmount: 1_400_000 });
+      assert.equal(bidARes.data.ok, true);
+      assert.equal(bidARes.data.clauseTriggered, false);
+
+      // 2. Manager B ofertează 1.100.000 € (mai puțin decât A, dar >= cota de pornire 1.000.000 €) -> SUCCES!
+      await signInWithEmailAndPassword(clientAuth, emailB, pass);
+      const bidBRes = await placeOfferFn({ itemId: sealedItemId, offerAmount: 1_100_000 });
+      assert.equal(bidBRes.data.ok, true);
+      assert.equal(bidBRes.data.clauseTriggered, false);
+
+      // 3. B NU poate citi oferta lui A din `market_bids`, dar își poate citi propria ofertă
+      await assert.rejects(
+        () => getDoc(doc(clientDb, 'market_bids', `${sealedItemId}_${uidA}`)),
+        (err: any) => err?.code === 'permission-denied'
+      );
+      const bOwnBidSnap = await getDoc(doc(clientDb, 'market_bids', `${sealedItemId}_${uidB}`));
+      assert.equal(bOwnBidSnap.exists(), true);
+      assert.equal(bOwnBidSnap.data()?.amount, 1_100_000);
+
+      // 4. Documentul public `transfer_market/{sealedItemId}` nu divulgă niciun ofertant și nicio sumă
+      const publicSealedSnap = await getDoc(doc(clientDb, 'transfer_market', sealedItemId));
+      assert.equal(publicSealedSnap.data()?.currentBid, 1_000_000);
+      assert.equal(publicSealedSnap.data()?.highestBidderId, null);
+      assert.deepEqual(publicSealedSnap.data()?.receivedOffers, []);
+      assert.deepEqual(publicSealedSnap.data()?.bidHistory, []);
+
+      // 5. Rulăm settleExpiredMarketListings înainte de expirare -> migrarea curăță listarea neexpirată `legacyItemId`
+      await signInWithEmailAndPassword(clientAuth, emailA, pass);
+      await settleAdminFn({});
+      const migratedLegacyListing = await adminDb.collection('transfer_market').doc(legacyItemId).get();
+      assert.equal(migratedLegacyListing.exists, true);
+      assert.equal(migratedLegacyListing.data()?.currentBid, 1_000_000);
+      assert.equal(migratedLegacyListing.data()?.highestBidderId, null);
+      assert.deepEqual(migratedLegacyListing.data()?.receivedOffers, []);
+      const migratedLegacyBid = await adminDb.collection('market_bids').doc(`${legacyItemId}_${uidB}`).get();
+      assert.equal(migratedLegacyBid.exists, true);
+      assert.equal(migratedLegacyBid.data()?.amount, 1_300_000);
+
+      // 6. Expirăm licitația `sealedItemId` -> Manager A câștigă cu 1.400.000 € și ambele oferte secrete sunt șterse
+      await adminDb.collection('transfer_market').doc(sealedItemId).set(
+        { expiresAt: Date.now() - 5_000 },
+        { merge: true }
+      );
+      const finalSettle = await settleAdminFn({});
+      assert.equal(finalSettle.data.ok, true);
+      assert.ok(finalSettle.data.settledCount >= 1);
+
+      assert.equal((await adminDb.collection('transfer_market').doc(sealedItemId).get()).exists, false);
+      assert.equal(
+        (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc(sealedPlayerId).get()).data()?.ownerId,
+        uidA
+      );
+      assert.equal((await adminDb.collection('users').doc(uidA).get()).data()?.budget, 20_000_000 - 1_400_000);
+      assert.equal((await adminDb.collection('users').doc(uidB).get()).data()?.budget, 20_000_000);
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${sealedItemId}_${uidA}`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${sealedItemId}_${uidB}`).get()).exists,
+        false
+      );
     });
   });
 });

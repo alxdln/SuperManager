@@ -59,6 +59,21 @@ export interface MarketOfferRecord {
   status: 'pending' | 'accepted' | 'refused';
 }
 
+export interface StoredMarketBid {
+  id: string;
+  itemId: string;
+  leagueId: string;
+  playerId: string;
+  sellerId: string;
+  bidderId: string;
+  bidderName: string;
+  amount: number;
+  time: string;
+  status: 'pending';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface StoredMarketListing {
   id: string;
   leagueId: string;
@@ -488,14 +503,7 @@ export const createMarketListing = onCall<
       minAskingPrice,
       leagueBaseOffer: marketValue,
       expiresAt: null,
-      bidHistory: [
-        {
-          bidderId: 'superliga_lpf',
-          bidderName: 'Superliga României (Garanție Cotă)',
-          amount: marketValue,
-          time: 'la listare',
-        },
-      ],
+      bidHistory: [],
       receivedOffers: [initialOffer],
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -506,11 +514,155 @@ export const createMarketListing = onCall<
   });
 });
 
+interface SecretOrLegacyHumanOffer {
+  id: string;
+  docRef?: FirebaseFirestore.DocumentReference;
+  bidderId: string;
+  bidderName: string;
+  amount: number;
+  time: string;
+  createdAt?: string;
+  updatedAt?: string;
+  isSecretBid: boolean;
+}
+
+function parseOfferSortTimestampMs(rawIso: unknown): number {
+  if (typeof rawIso === 'string' && rawIso.length > 0) {
+    const parsed = Date.parse(rawIso);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function listingHasHumanLegacyOffers(listing: Partial<StoredMarketListing>): boolean {
+  if (
+    typeof listing.highestBidderId === 'string' &&
+    listing.highestBidderId.length > 0 &&
+    listing.highestBidderId !== 'superliga_lpf'
+  ) {
+    return true;
+  }
+  if (
+    Array.isArray(listing.receivedOffers) &&
+    listing.receivedOffers.some(
+      (o) => Boolean(o && o.bidderId && o.bidderId !== 'superliga_lpf')
+    )
+  ) {
+    return true;
+  }
+  if (
+    Array.isArray(listing.bidHistory) &&
+    listing.bidHistory.some((b) => Boolean(b && b.bidderId && b.bidderId !== 'superliga_lpf'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function buildCleanedPublicListing(
+  listing: StoredMarketListing,
+  nowIso: string,
+  excludeBidderId?: string
+): StoredMarketListing {
+  const baseOffer = Math.max(
+    1,
+    Math.round(Number(listing.leagueBaseOffer || listing.currentBid) || 0)
+  );
+  const leagueGuaranteeOffers = listing.isLeagueListing
+    ? []
+    : (Array.isArray(listing.receivedOffers) ? listing.receivedOffers : []).filter(
+        (o) =>
+          o &&
+          o.bidderId === 'superliga_lpf' &&
+          (!excludeBidderId || o.bidderId !== excludeBidderId)
+      );
+
+  return {
+    ...listing,
+    currentBid: baseOffer,
+    highestBidderId: listing.isLeagueListing ? null : 'superliga_lpf',
+    highestBidderName: listing.isLeagueListing
+      ? null
+      : 'Superliga României (Ofertă Automată)',
+    receivedOffers: leagueGuaranteeOffers,
+    bidHistory: [],
+    updatedAt: nowIso,
+  };
+}
+
+function collectCombinedHumanOffers(
+  bidsDocs: FirebaseFirestore.QueryDocumentSnapshot[],
+  listing: Partial<StoredMarketListing>
+): SecretOrLegacyHumanOffer[] {
+  const byBidder = new Map<string, SecretOrLegacyHumanOffer>();
+
+  for (const docSnap of bidsDocs) {
+    const d = docSnap.data() as Partial<StoredMarketBid>;
+    const bidderId = typeof d.bidderId === 'string' ? d.bidderId.trim() : '';
+    if (!bidderId || bidderId === 'superliga_lpf') continue;
+    const amount = Math.round(Number(d.amount) || 0);
+    if (amount <= 0) continue;
+
+    byBidder.set(bidderId, {
+      id: typeof d.id === 'string' && d.id ? d.id : docSnap.id,
+      docRef: docSnap.ref,
+      bidderId,
+      bidderName: typeof d.bidderName === 'string' ? d.bidderName : bidderId,
+      amount,
+      time: typeof d.time === 'string' ? d.time : '',
+      createdAt: typeof d.createdAt === 'string' ? d.createdAt : undefined,
+      updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+      isSecretBid: true,
+    });
+  }
+
+  const rawOffers = Array.isArray(listing.receivedOffers) ? listing.receivedOffers : [];
+  for (const o of rawOffers) {
+    if (!o || !o.bidderId || o.bidderId === 'superliga_lpf' || o.status === 'refused') continue;
+    if (byBidder.has(o.bidderId)) continue;
+    const amount = Math.round(Number(o.amount) || 0);
+    if (amount <= 0) continue;
+    byBidder.set(o.bidderId, {
+      id: o.id || `legacy_${o.bidderId}`,
+      bidderId: o.bidderId,
+      bidderName: o.bidderName || o.bidderId,
+      amount,
+      time: o.time || '',
+      isSecretBid: false,
+    });
+  }
+
+  if (
+    listing.highestBidderId &&
+    listing.highestBidderId !== 'superliga_lpf' &&
+    !byBidder.has(listing.highestBidderId)
+  ) {
+    const fallbackAmount = Math.round(Number(listing.currentBid) || 0);
+    if (fallbackAmount > 0) {
+      byBidder.set(listing.highestBidderId, {
+        id: `legacy_${listing.highestBidderId}`,
+        bidderId: listing.highestBidderId,
+        bidderName: listing.highestBidderName || listing.highestBidderId,
+        amount: fallbackAmount,
+        time: '',
+        isSecretBid: false,
+      });
+    }
+  }
+
+  return Array.from(byBidder.values()).sort((a, b) => {
+    const amountDiff = b.amount - a.amount;
+    if (amountDiff !== 0) return amountDiff;
+    return (
+      parseOfferSortTimestampMs(a.updatedAt || a.createdAt) -
+      parseOfferSortTimestampMs(b.updatedAt || b.createdAt)
+    );
+  });
+}
+
 /**
- * Plaseaza o oferta pe piata de transferuri (`transfer_market/{itemId}`).
- * Nu mai creează listări din date trimise de client: listarea inexistentă întoarce `not-found`.
- * Verifica liga, capacitatea lotului si overdraft-ul de -30% din `squadValue` recalculat pe server.
- * Daca se declanseaza clauza, actualizeaza `owned_players`, bugetele, `squads`, `league_members` si snapshot-urile.
+ * Plaseaza o oferta secreta (sealed-bid) in `market_bids/{itemId}_{uid}` sau declanseaza clauza de reziliere.
+ * Nu mai stocheaza oferte umane pe documentul public `transfer_market/{itemId}` si nu divulga ofertele altor manageri.
  */
 export const placeMarketOffer = onCall<
   {
@@ -649,6 +801,17 @@ export const placeMarketOffer = onCall<
     const playerDoc = playersMap.get(listing.playerId);
     const playerName = String(playerDoc?.name || listing.playerId);
 
+    const minBaseOffer = Math.max(
+      1,
+      Math.round(Number(listing.leagueBaseOffer || listing.currentBid) || 0)
+    );
+    if (offerAmount < minBaseOffer) {
+      throw new HttpsError(
+        'invalid-argument',
+        `Oferta trebuie să fie cel puțin egală cu cota de pornire (${minBaseOffer} €)!`
+      );
+    }
+
     const isClauseMet = Boolean(
       !listing.isLeagueListing &&
         typeof listing.minAskingPrice === 'number' &&
@@ -665,15 +828,18 @@ export const placeMarketOffer = onCall<
         );
       }
 
-      const applyFrozenSnapshots = await prepareLockedLineupSnapshotsInTx(
-        tx,
-        firestore,
-        [
-          { uid, squadSnap: buyerSquadSnap },
-          ...(hasRealSeller ? [{ uid: listing.sellerId, squadSnap: sellerSquadSnap }] : []),
-        ],
-        'market_clause'
-      );
+      const [itemBidsSnap, applyFrozenSnapshots] = await Promise.all([
+        tx.get(firestore.collection('market_bids').where('itemId', '==', itemId)),
+        prepareLockedLineupSnapshotsInTx(
+          tx,
+          firestore,
+          [
+            { uid, squadSnap: buyerSquadSnap },
+            ...(hasRealSeller ? [{ uid: listing.sellerId, squadSnap: sellerSquadSnap }] : []),
+          ],
+          'market_clause'
+        ),
+      ]);
 
       applyFrozenSnapshots(nowIso);
 
@@ -780,9 +946,12 @@ export const placeMarketOffer = onCall<
         });
       }
 
-      // 3. Actualizam registrul de proprietate al ligii, stergem listarea si cream tranzactia cumparatorului
+      // 3. Actualizam registrul de proprietate al ligii, stergem listarea, toate ofertele secrete asociate si cream tranzactia cumparatorului
       setOwnerInTx(tx, firestore, listingLeagueId, listing.playerId, uid, 'market_clause', nowIso);
       tx.delete(itemRef);
+      itemBidsSnap.docs.forEach((bDoc) => {
+        tx.delete(bDoc.ref);
+      });
 
       const buyerTxId = `tx_buy_${Date.now()}_${uid.slice(0, 5)}`;
       const buyerTxRef = firestore.collection('transactions').doc(buyerTxId);
@@ -809,19 +978,34 @@ export const placeMarketOffer = onCall<
       };
     }
 
-    // Oferta obisnuita (fara declansarea clauzei)
-    const hasExistingHighestBidder = Boolean(listing.highestBidderId);
-    if (hasExistingHighestBidder ? offerAmount <= listing.currentBid : offerAmount < listing.currentBid) {
-      throw new HttpsError(
-        'invalid-argument',
-        hasExistingHighestBidder
-          ? `Oferta trebuie să fie mai mare decât oferta curentă (${listing.currentBid} €)!`
-          : `Oferta trebuie să fie cel puțin egală cu prețul de pornire (${listing.currentBid} €)!`
-      );
-    }
+    // Oferta secreta obisnuita (fara declansarea clauzei) -> scriere atomica in `market_bids/{itemId}_{uid}`
+    const bidId = `${itemId}_${uid}`;
+    const bidRef = firestore.collection('market_bids').doc(bidId);
+    const existingBidSnap = await tx.get(bidRef);
+    const prevCreatedAt =
+      existingBidSnap.exists && typeof existingBidSnap.data()?.createdAt === 'string'
+        ? existingBidSnap.data()!.createdAt
+        : nowIso;
+
+    const bidRecord: StoredMarketBid = {
+      id: bidId,
+      itemId,
+      leagueId: listingLeagueId,
+      playerId: listing.playerId,
+      sellerId: listing.isLeagueListing ? 'superliga_lpf' : listing.sellerId,
+      bidderId: uid,
+      bidderName: buyerTeamName,
+      amount: offerAmount,
+      time: 'chiar acum',
+      status: 'pending',
+      createdAt: prevCreatedAt,
+      updatedAt: nowIso,
+    };
+
+    tx.set(bidRef, bidRecord);
 
     const offerEntry: MarketOfferRecord = {
-      id: `off_${Date.now()}_${uid.slice(0, 4)}`,
+      id: bidId,
       bidderId: uid,
       bidderName: buyerTeamName,
       amount: offerAmount,
@@ -829,36 +1013,11 @@ export const placeMarketOffer = onCall<
       status: 'pending',
     };
 
-    const existingOffers = Array.isArray(listing.receivedOffers)
-      ? listing.receivedOffers.filter((o) => o.bidderId !== uid)
-      : [];
-    const existingHistory = Array.isArray(listing.bidHistory) ? listing.bidHistory : [];
-
-    const updatedListing: StoredMarketListing = {
-      ...listing,
-      currentBid: offerAmount,
-      highestBidderId: uid,
-      highestBidderName: `${buyerName} (${buyerTeamName})`,
-      bidHistory: [
-        {
-          bidderId: uid,
-          bidderName: `${buyerName} (${buyerTeamName})`,
-          amount: offerAmount,
-          time: 'chiar acum',
-        },
-        ...existingHistory,
-      ],
-      receivedOffers: [offerEntry, ...existingOffers],
-      updatedAt: nowIso,
-    };
-
-    tx.set(itemRef, updatedListing, { merge: true });
-
     return {
       ok: true,
       clauseTriggered: false,
       newBudget: buyerBudget,
-      listing: updatedListing,
+      listing,
       offer: offerEntry,
       playerId: listing.playerId,
     };
@@ -866,7 +1025,7 @@ export const placeMarketOffer = onCall<
 });
 
 /**
- * Retrage oferta activa a utilizatorului curent pentru o listare (`transfer_market/{itemId}`).
+ * Retrage oferta secreta activa a utilizatorului curent din `market_bids/{itemId}_{uid}`.
  */
 export const withdrawMarketOffer = onCall<
   {
@@ -892,10 +1051,16 @@ export const withdrawMarketOffer = onCall<
   const firestore = db();
   const itemRef = firestore.collection('transfer_market').doc(itemId);
   const userRef = firestore.collection('users').doc(uid);
+  const bidId = `${itemId}_${uid}`;
+  const bidRef = firestore.collection('market_bids').doc(bidId);
   const nowIso = new Date().toISOString();
 
   return firestore.runTransaction(async (tx) => {
-    const [itemSnap, userSnap] = await Promise.all([tx.get(itemRef), tx.get(userRef)]);
+    const [itemSnap, userSnap, bidSnap] = await Promise.all([
+      tx.get(itemRef),
+      tx.get(userRef),
+      tx.get(bidRef),
+    ]);
     if (!itemSnap.exists) {
       throw new HttpsError('not-found', 'Listarea nu a fost găsită pe piața de transferuri.');
     }
@@ -906,59 +1071,58 @@ export const withdrawMarketOffer = onCall<
       throw new HttpsError('permission-denied', 'Listarea nu aparține ligii tale.');
     }
 
-    const receivedOffers = Array.isArray(listing.receivedOffers) ? listing.receivedOffers : [];
     const offerId = typeof request.data?.offerId === 'string' ? request.data.offerId.trim() : '';
 
-    const targetOffer = receivedOffers.find((o) =>
+    if (bidSnap.exists) {
+      const bidData = bidSnap.data() as Partial<StoredMarketBid>;
+      const storedBidId = typeof bidData.id === 'string' && bidData.id ? bidData.id : bidSnap.id;
+      if (offerId && offerId !== bidSnap.id && offerId !== storedBidId) {
+        throw new HttpsError('failed-precondition', 'Nu ai o ofertă activă cu acest ID.');
+      }
+
+      const withdrawnAmount = Math.round(Number(bidData.amount) || 0);
+      tx.delete(bidRef);
+
+      let resultListing = listing;
+      if (listingHasHumanLegacyOffers(listing)) {
+        resultListing = buildCleanedPublicListing(listing, nowIso);
+        tx.set(itemRef, resultListing);
+      }
+
+      return {
+        ok: true,
+        withdrawnAmount,
+        listing: resultListing,
+      };
+    }
+
+    // Fallback doar pentru eventuale oferte legacy inca necuratate pe listing
+    const receivedOffers = Array.isArray(listing.receivedOffers) ? listing.receivedOffers : [];
+    const targetLegacy = receivedOffers.find((o) =>
       offerId ? o.id === offerId && o.bidderId === uid : o.bidderId === uid
     );
 
-    if (!targetOffer) {
+    if (!targetLegacy) {
       throw new HttpsError('failed-precondition', 'Nu ai o ofertă activă pentru acest jucător.');
     }
 
-    const withdrawnAmount = targetOffer.amount;
-    const remainingOffers = receivedOffers.filter((o) => o.id !== targetOffer.id);
+    const withdrawnAmount = Math.round(Number(targetLegacy.amount) || 0);
+    const cleanedListing = buildCleanedPublicListing(listing, nowIso);
+    tx.set(itemRef, cleanedListing);
 
-    let newCurrentBid = listing.leagueBaseOffer || listing.currentBid;
-    let newHighestBidderId: string | null = listing.isLeagueListing ? null : 'superliga_lpf';
-    let newHighestBidderName: string | null = listing.isLeagueListing
-      ? null
-      : 'Superliga României (Garanție Cotă)';
-
-    if (remainingOffers.length > 0) {
-      const topOffer = [...remainingOffers].sort((a, b) => b.amount - a.amount)[0];
-      newCurrentBid = topOffer.amount;
-      newHighestBidderId = topOffer.bidderId;
-      newHighestBidderName = topOffer.bidderName;
-    }
-
-    const updatedListing: StoredMarketListing = {
-      ...listing,
-      currentBid: newCurrentBid,
-      highestBidderId: newHighestBidderId,
-      highestBidderName: newHighestBidderName,
-      receivedOffers: remainingOffers,
-      bidHistory: (listing.bidHistory || []).filter(
-        (b) => !(b.bidderId === uid && b.amount === withdrawnAmount)
-      ),
-      updatedAt: nowIso,
-    };
-
-    tx.set(itemRef, updatedListing);
     return {
       ok: true,
       withdrawnAmount,
-      listing: updatedListing,
+      listing: cleanedListing,
     };
   });
 });
 
 /**
- * Accepta o oferta primita pentru un jucator listat (`transfer_market/{itemId}`).
+ * Accepta o oferta secreta din `market_bids` (sau garanția ligii) pentru un jucator listat.
  * Poate fi apelata doar de vanzatorul jucatorului (`listing.sellerId === uid`) sau de un admin.
  * Reverifica vanzatorul (proprietate, >11 jucatori, regula GK) si cumparatorul (liga, loc in lot, overdraft pe server).
- * Daca cumparatorul nu mai trece validarea, scoate oferta lui din `receivedOffers` si raspunde cu `failed-precondition`.
+ * Daca cumparatorul nu mai trece validarea, sterge oferta lui din `market_bids` si raspunde cu `failed-precondition`.
  */
 export const acceptMarketOffer = onCall<
   {
@@ -989,7 +1153,11 @@ export const acceptMarketOffer = onCall<
   const nowIso = new Date().toISOString();
 
   const txOutcome = await firestore.runTransaction(async (tx) => {
-    const [itemSnap, adminSnap] = await Promise.all([tx.get(itemRef), tx.get(adminRef)]);
+    const [itemSnap, adminSnap, bidsSnap] = await Promise.all([
+      tx.get(itemRef),
+      tx.get(adminRef),
+      tx.get(firestore.collection('market_bids').where('itemId', '==', itemId)),
+    ]);
     if (!itemSnap.exists) {
       throw new HttpsError('not-found', 'Listarea nu a fost găsită pe piața de transferuri.');
     }
@@ -1009,22 +1177,40 @@ export const acceptMarketOffer = onCall<
     }
 
     const offerId = typeof request.data?.offerId === 'string' ? request.data.offerId.trim() : '';
-    const offers = Array.isArray(listing.receivedOffers) ? listing.receivedOffers : [];
-    const selectedOffer =
-      (offerId ? offers.find((o) => o.id === offerId) : undefined) ||
-      (!offerId ? [...offers].sort((a, b) => b.amount - a.amount)[0] : undefined);
+    const humanCandidates = collectCombinedHumanOffers(bidsSnap.docs, listing);
+    const rawOffers = Array.isArray(listing.receivedOffers) ? listing.receivedOffers : [];
 
-    if (!selectedOffer && offerId) {
+    const matchedHuman = offerId
+      ? humanCandidates.find(
+          (o) =>
+            o.id === offerId ||
+            o.docRef?.id === offerId ||
+            o.bidderId === offerId
+        )
+      : humanCandidates[0];
+
+    const matchedLeagueGuarantee =
+      !matchedHuman &&
+      (offerId === 'superliga_lpf' ||
+        (offerId
+          ? rawOffers.find((o) => o && o.id === offerId && o.bidderId === 'superliga_lpf')
+          : undefined));
+
+    if (offerId && !matchedHuman && !matchedLeagueGuarantee) {
       throw new HttpsError('not-found', 'Oferta selectată nu mai există.');
     }
 
-    const effectiveOffer = selectedOffer || {
-      id: 'off_fallback',
-      bidderId: listing.highestBidderId || 'superliga_lpf',
-      bidderName: listing.highestBidderName || 'Superliga României',
-      amount: listing.currentBid,
-      time: 'chiar acum',
-      status: 'pending' as const,
+    const effectiveOffer = matchedHuman || {
+      id:
+        (matchedLeagueGuarantee && typeof matchedLeagueGuarantee !== 'boolean'
+          ? matchedLeagueGuarantee.id
+          : undefined) || 'off_league_guarantee',
+      bidderId: 'superliga_lpf',
+      bidderName:
+        (matchedLeagueGuarantee && typeof matchedLeagueGuarantee !== 'boolean'
+          ? matchedLeagueGuarantee.bidderName
+          : undefined) || 'Superliga României (Garanție Ligă)',
+      amount: Math.round(Number(listing.leagueBaseOffer || listing.currentBid) || 0),
     };
 
     const buyerId = effectiveOffer.bidderId || 'superliga_lpf';
@@ -1115,27 +1301,17 @@ export const acceptMarketOffer = onCall<
       const alreadyOwnedByBuyer = buyerOwnedIds.includes(listing.playerId);
 
       if (!buyerCheck.ok || alreadyOwnedByBuyer) {
-        // Scoatem oferta invalida din `receivedOffers` si dam commit tranzactiei, apoi aruncam eroarea afara
-        const remainingOffers = offers.filter(
-          (o) => o.id !== effectiveOffer.id && o.bidderId !== buyerId
-        );
-        const topRemaining = [...remainingOffers].sort((a, b) => b.amount - a.amount)[0];
-        const baseFallback =
-          listing.leagueBaseOffer || Math.round(Number(playerDoc.marketValue) || 0);
+        // Stergem oferta invalida din `market_bids` (si eventuala urma legacy din listing) si dam commit tranzactiei, apoi aruncam eroarea afara
+        bidsSnap.docs.forEach((bDoc) => {
+          const d = bDoc.data() as Partial<StoredMarketBid>;
+          if (bDoc.id === `${itemId}_${buyerId}` || d.bidderId === buyerId) {
+            tx.delete(bDoc.ref);
+          }
+        });
 
-        tx.set(
-          itemRef,
-          {
-            currentBid: topRemaining ? topRemaining.amount : baseFallback,
-            highestBidderId: topRemaining ? topRemaining.bidderId : 'superliga_lpf',
-            highestBidderName: topRemaining
-              ? topRemaining.bidderName
-              : 'Superliga României (Garanție Cotă)',
-            receivedOffers: remainingOffers,
-            updatedAt: nowIso,
-          },
-          { merge: true }
-        );
+        if (listingHasHumanLegacyOffers(listing)) {
+          tx.set(itemRef, buildCleanedPublicListing(listing, nowIso, buyerId));
+        }
 
         return {
           ok: false as const,
@@ -1266,8 +1442,11 @@ export const acceptMarketOffer = onCall<
       releaseInTx(tx, firestore, listingLeagueId, listing.playerId);
     }
 
-    // 3. Stergem listarea si cream tranzactia vanzatorului
+    // 3. Stergem listarea, toate ofertele secrete asociate si cream tranzactia vanzatorului
     tx.delete(itemRef);
+    bidsSnap.docs.forEach((bDoc) => {
+      tx.delete(bDoc.ref);
+    });
 
     const sellerTxId = `tx_sell_${Date.now()}_${listing.sellerId.slice(0, 5)}`;
     const sellerTxRef = firestore.collection('transactions').doc(sellerTxId);
@@ -1303,7 +1482,7 @@ export const acceptMarketOffer = onCall<
 });
 
 /**
- * Refuza o oferta primita pe piata de transferuri (`transfer_market/{itemId}`).
+ * Refuza o oferta secreta primita pe piata de transferuri (`market_bids`).
  */
 export const refuseMarketOffer = onCall<
   {
@@ -1329,7 +1508,11 @@ export const refuseMarketOffer = onCall<
   const nowIso = new Date().toISOString();
 
   return firestore.runTransaction(async (tx) => {
-    const [itemSnap, adminSnap] = await Promise.all([tx.get(itemRef), tx.get(adminRef)]);
+    const [itemSnap, adminSnap, bidsSnap] = await Promise.all([
+      tx.get(itemRef),
+      tx.get(adminRef),
+      tx.get(firestore.collection('market_bids').where('itemId', '==', itemId)),
+    ]);
     if (!itemSnap.exists) {
       throw new HttpsError('not-found', 'Listarea nu a fost găsită pe piața de transferuri.');
     }
@@ -1339,34 +1522,45 @@ export const refuseMarketOffer = onCall<
       throw new HttpsError('permission-denied', 'Nu ești vânzătorul acestui jucător.');
     }
 
-    const updatedOffers = (listing.receivedOffers || []).filter((o) => o.id !== offerId);
-    const topOffer = [...updatedOffers].sort((a, b) => b.amount - a.amount)[0];
+    const rawOffers = Array.isArray(listing.receivedOffers) ? listing.receivedOffers : [];
+    const isLeagueGuaranteeOffer =
+      offerId === 'superliga_lpf' ||
+      rawOffers.some((o) => o && o.id === offerId && o.bidderId === 'superliga_lpf');
+    if (isLeagueGuaranteeOffer) {
+      throw new HttpsError('failed-precondition', 'Oferta garantată a ligii nu poate fi refuzată.');
+    }
 
-    const updatedListing: StoredMarketListing = {
-      ...listing,
-      currentBid: topOffer ? topOffer.amount : listing.leagueBaseOffer,
-      highestBidderId: topOffer
-        ? topOffer.bidderId
-        : listing.isLeagueListing
-          ? null
-          : 'superliga_lpf',
-      highestBidderName: topOffer
-        ? topOffer.bidderName
-        : listing.isLeagueListing
-          ? null
-          : 'Superliga României (Garanție Cotă)',
-      receivedOffers: updatedOffers,
-      updatedAt: nowIso,
-    };
+    const matchedBidDoc = bidsSnap.docs.find((docSnap) => {
+      const d = docSnap.data() as Partial<StoredMarketBid>;
+      return docSnap.id === offerId || d.id === offerId || d.bidderId === offerId;
+    });
 
-    tx.set(itemRef, updatedListing);
-    return { ok: true, listing: updatedListing };
+    if (matchedBidDoc) {
+      tx.delete(matchedBidDoc.ref);
+      let resultListing = listing;
+      if (listingHasHumanLegacyOffers(listing)) {
+        resultListing = buildCleanedPublicListing(listing, nowIso);
+        tx.set(itemRef, resultListing);
+      }
+      return { ok: true, listing: resultListing };
+    }
+
+    const hasLegacyMatch = rawOffers.some(
+      (o) => o && o.id === offerId && o.bidderId && o.bidderId !== 'superliga_lpf'
+    );
+    if (hasLegacyMatch) {
+      const cleanedListing = buildCleanedPublicListing(listing, nowIso);
+      tx.set(itemRef, cleanedListing);
+      return { ok: true, listing: cleanedListing };
+    }
+
+    throw new HttpsError('not-found', 'Oferta selectată nu mai există.');
   });
 });
 
 /**
  * Retrage (delisteaza) un jucator de pe piata de transferuri (`transfer_market/{itemId}`).
- * Listarea nu scoate jucatorul din lot, deci delistarea doar sterge documentul din `transfer_market`.
+ * Listarea nu scoate jucatorul din lot, deci delistarea sterge documentul din `transfer_market` si ofertele din `market_bids`.
  */
 export const delistMarketListing = onCall<
   {
@@ -1389,7 +1583,11 @@ export const delistMarketListing = onCall<
   const adminRef = firestore.collection('admins').doc(uid);
 
   return firestore.runTransaction(async (tx) => {
-    const [itemSnap, adminSnap] = await Promise.all([tx.get(itemRef), tx.get(adminRef)]);
+    const [itemSnap, adminSnap, bidsSnap] = await Promise.all([
+      tx.get(itemRef),
+      tx.get(adminRef),
+      tx.get(firestore.collection('market_bids').where('itemId', '==', itemId)),
+    ]);
     if (!itemSnap.exists) {
       throw new HttpsError('not-found', 'Listarea nu a fost găsită pe piața de transferuri.');
     }
@@ -1404,6 +1602,9 @@ export const delistMarketListing = onCall<
     }
 
     tx.delete(itemRef);
+    bidsSnap.docs.forEach((bDoc) => {
+      tx.delete(bDoc.ref);
+    });
     return { ok: true, playerId: listing.playerId };
   });
 });
@@ -1453,12 +1654,14 @@ export const sellPlayerInstantToLeague = onCall<
     const squadData = squadSnap.exists ? squadSnap.data() || {} : null;
     const ownedIds = getOwnedSquadIds(squadData);
     const memberRef = firestore.collection('league_members').doc(`${leagueId}_${uid}`);
-    const listingRef = firestore.collection('transfer_market').doc(`${leagueId}_${playerId}`);
+    const itemId = `${leagueId}_${playerId}`;
+    const listingRef = firestore.collection('transfer_market').doc(itemId);
 
-    const [memberSnap, listingSnap, ownershipMap, playersMap, applyFrozenSnapshots] =
+    const [memberSnap, listingSnap, itemBidsSnap, ownershipMap, playersMap, applyFrozenSnapshots] =
       await Promise.all([
         tx.get(memberRef),
         tx.get(listingRef),
+        tx.get(firestore.collection('market_bids').where('itemId', '==', itemId)),
         readOwnershipInTx(tx, firestore, leagueId, [playerId]),
         loadPlayersInTx(tx, firestore, Array.from(new Set([...ownedIds, playerId]))),
         prepareLockedLineupSnapshotsInTx(
@@ -1542,6 +1745,11 @@ export const sellPlayerInstantToLeague = onCall<
 
     if (listingSnap.exists && listingSnap.data()?.sellerId === uid) {
       tx.delete(listingRef);
+    }
+    if (!listingSnap.exists || listingSnap.data()?.sellerId === uid) {
+      itemBidsSnap.docs.forEach((bDoc) => {
+        tx.delete(bDoc.ref);
+      });
     }
 
     const playerName = String(playerDoc.name || playerId);
@@ -1651,11 +1859,66 @@ export async function settleExpiredMarketAuctions(
   firestore: FirebaseFirestore.Firestore
 ): Promise<number> {
   const nowMs = Date.now();
+  const sanitizeIso = new Date(nowMs).toISOString();
   const marketSnap = await firestore.collection('transfer_market').get();
-  const expiredDocs = marketSnap.docs.filter((docSnap) => {
-    const d = docSnap.data();
-    return typeof d.expiresAt === 'number' && d.expiresAt > 0 && d.expiresAt <= nowMs;
-  });
+
+  const expiredDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  const legacyUnexpiredDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+
+  for (const docSnap of marketSnap.docs) {
+    const d = docSnap.data() as Partial<StoredMarketListing>;
+    const isExpired =
+      typeof d.expiresAt === 'number' && d.expiresAt > 0 && d.expiresAt <= nowMs;
+    if (isExpired) {
+      expiredDocs.push(docSnap);
+    } else if (listingHasHumanLegacyOffers(d)) {
+      legacyUnexpiredDocs.push(docSnap);
+    }
+  }
+
+  // Migrăm ofertele umane legacy rămase pe documente neexpirate `transfer_market` către `market_bids`
+  // și curățăm documentul public, ca nicio ofertă să nu rămână expusă în producție.
+  for (const legacyDoc of legacyUnexpiredDocs) {
+    await firestore.runTransaction(async (tx) => {
+      const [freshSnap, existingBidsSnap] = await Promise.all([
+        tx.get(legacyDoc.ref),
+        tx.get(firestore.collection('market_bids').where('itemId', '==', legacyDoc.id)),
+      ]);
+      if (!freshSnap.exists) return;
+
+      const listing = freshSnap.data() as StoredMarketListing;
+      const listingLeagueId = typeof listing.leagueId === 'string' ? listing.leagueId.trim() : '';
+      const existingBidders = new Set<string>();
+      existingBidsSnap.forEach((bDoc) => {
+        const bId = String(bDoc.data()?.bidderId || '').trim();
+        if (bId) existingBidders.add(bId);
+      });
+
+      const legacyHumanOffers = collectCombinedHumanOffers([], listing);
+      for (const legacyOffer of legacyHumanOffers) {
+        if (!listingLeagueId || existingBidders.has(legacyOffer.bidderId)) continue;
+        const bidId = `${listing.id}_${legacyOffer.bidderId}`;
+        const bidRef = firestore.collection('market_bids').doc(bidId);
+        const bidRecord: StoredMarketBid = {
+          id: bidId,
+          itemId: listing.id,
+          leagueId: listingLeagueId,
+          playerId: listing.playerId,
+          sellerId: listing.isLeagueListing ? 'superliga_lpf' : listing.sellerId,
+          bidderId: legacyOffer.bidderId,
+          bidderName: legacyOffer.bidderName,
+          amount: legacyOffer.amount,
+          time: legacyOffer.time || 'migrată',
+          status: 'pending',
+          createdAt: sanitizeIso,
+          updatedAt: sanitizeIso,
+        };
+        tx.set(bidRef, bidRecord);
+      }
+
+      tx.set(legacyDoc.ref, buildCleanedPublicListing(listing, sanitizeIso));
+    });
+  }
 
   let settledHumanCount = 0;
   const affectedLeagues = new Set<string>();
@@ -1663,10 +1926,19 @@ export async function settleExpiredMarketAuctions(
   for (const docSnap of expiredDocs) {
     const outcome = await firestore.runTransaction(async (tx) => {
       const itemRef = docSnap.ref;
-      const freshSnap = await tx.get(itemRef);
+      const [freshSnap, bidsSnap] = await Promise.all([
+        tx.get(itemRef),
+        tx.get(firestore.collection('market_bids').where('itemId', '==', docSnap.id)),
+      ]);
       if (!freshSnap.exists) {
         return { wonByHuman: false, replenishLeagueId: null as string | null };
       }
+
+      const deleteAllItemBids = () => {
+        bidsSnap.docs.forEach((bDoc) => {
+          tx.delete(bDoc.ref);
+        });
+      };
 
       const listing = freshSnap.data() as StoredMarketListing;
       const checkNowMs = Date.now();
@@ -1677,40 +1949,16 @@ export async function settleExpiredMarketAuctions(
       const listingLeagueId = typeof listing.leagueId === 'string' ? listing.leagueId.trim() : '';
       if (!listingLeagueId) {
         tx.delete(itemRef);
+        deleteAllItemBids();
         return { wonByHuman: false, replenishLeagueId: null as string | null };
       }
 
-      // Construim lista ofertelor umane sortata descrescator dupa suma
-      const rawOffers = Array.isArray(listing.receivedOffers) ? listing.receivedOffers : [];
-      const humanOffersMap = new Map<string, MarketOfferRecord>();
-      for (const o of rawOffers) {
-        if (!o || !o.bidderId || o.bidderId === 'superliga_lpf' || o.status === 'refused') continue;
-        const prev = humanOffersMap.get(o.bidderId);
-        if (!prev || Number(o.amount) > Number(prev.amount)) {
-          humanOffersMap.set(o.bidderId, o);
-        }
-      }
-      if (
-        humanOffersMap.size === 0 &&
-        listing.highestBidderId &&
-        listing.highestBidderId !== 'superliga_lpf'
-      ) {
-        humanOffersMap.set(listing.highestBidderId, {
-          id: 'off_highest',
-          bidderId: listing.highestBidderId,
-          bidderName: listing.highestBidderName || listing.highestBidderId,
-          amount: Math.round(Number(listing.currentBid) || 0),
-          time: '',
-          status: 'pending',
-        });
-      }
-
-      const sortedHumanOffers = Array.from(humanOffersMap.values()).sort(
-        (a, b) => Number(b.amount) - Number(a.amount)
-      );
+      // Construim lista ofertelor umane din `market_bids` (+ fallback legacy), sortată descrescător după sumă și crescător după timestamp
+      const sortedHumanOffers = collectCombinedHumanOffers(bidsSnap.docs, listing);
 
       if (sortedHumanOffers.length === 0) {
         tx.delete(itemRef);
+        deleteAllItemBids();
         return {
           wonByHuman: false,
           replenishLeagueId: listing.isLeagueListing ? listingLeagueId : null,
@@ -1791,6 +2039,7 @@ export async function settleExpiredMarketAuctions(
       if (listing.isLeagueListing) {
         if (currentOwned) {
           tx.delete(itemRef);
+          deleteAllItemBids();
           return { wonByHuman: false, replenishLeagueId: listingLeagueId };
         }
       } else if (hasRealSeller) {
@@ -1802,8 +2051,9 @@ export async function settleExpiredMarketAuctions(
           playersMap,
         });
         if (!sellerCheck.ok) {
-          // Vanzatorul nu mai indeplineste conditiile -> stergem listarea, jucatorul ramane la el
+          // Vanzatorul nu mai indeplineste conditiile -> stergem listarea si ofertele asociate, jucatorul ramane la el
           tx.delete(itemRef);
+          deleteAllItemBids();
           return { wonByHuman: false, replenishLeagueId: null as string | null };
         }
       }
@@ -1811,7 +2061,7 @@ export async function settleExpiredMarketAuctions(
       const maxSquadSize = resolveMemberMaxSquadSize(leagueSnap.exists ? leagueSnap.data() : undefined);
 
       // Alegem prima oferta valida in ordine descrescatoare
-      let winningOffer: MarketOfferRecord | null = null;
+      let winningOffer: SecretOrLegacyHumanOffer | null = null;
       let winnerIdx = -1;
 
       for (let idx = 0; idx < sortedHumanOffers.length; idx++) {
@@ -1844,6 +2094,7 @@ export async function settleExpiredMarketAuctions(
 
       if (!winningOffer || winnerIdx < 0) {
         tx.delete(itemRef);
+        deleteAllItemBids();
         return {
           wonByHuman: false,
           replenishLeagueId: listing.isLeagueListing ? listingLeagueId : null,
@@ -2005,6 +2256,7 @@ export async function settleExpiredMarketAuctions(
       }
 
       tx.delete(itemRef);
+      deleteAllItemBids();
       return {
         wonByHuman: true,
         replenishLeagueId: listing.isLeagueListing ? listingLeagueId : null,
@@ -2026,7 +2278,6 @@ export async function settleExpiredMarketAuctions(
 
   const activeCountByLeague = new Map<string, number>();
   const legacyClauseRefs: FirebaseFirestore.DocumentReference[] = [];
-  const sanitizeIso = new Date(nowMs).toISOString();
 
   activeLeagueListingsSnap.forEach((lDoc) => {
     const lData = lDoc.data() || {};
@@ -2349,12 +2600,20 @@ export async function runDynamicMarketValuationEngine(
 
   let updatedSquadsCount = 0;
   if (updatedCount > 0) {
-    const marketSnap = await firestore.collection('transfer_market').get();
+    const [marketSnap, activeBidsSnap] = await Promise.all([
+      firestore.collection('transfer_market').get(),
+      firestore.collection('market_bids').select('itemId').get(),
+    ]);
+    const itemsWithBids = new Set<string>();
+    activeBidsSnap.forEach((bDoc) => {
+      const bItemId = String(bDoc.data()?.itemId || '').trim();
+      if (bItemId) itemsWithBids.add(bItemId);
+    });
     const marketOps: ValuationBatchOp[] = [];
     marketSnap.forEach((docSnap) => {
       const m = docSnap.data();
       const nextVal = updatedValueById.get(String(m.playerId || ''));
-      if (nextVal && m.isLeagueListing === true && !m.highestBidderId) {
+      if (nextVal && m.isLeagueListing === true && !m.highestBidderId && !itemsWithBids.has(docSnap.id)) {
         marketOps.push({
           ref: docSnap.ref,
           data: {

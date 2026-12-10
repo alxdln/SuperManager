@@ -4230,8 +4230,16 @@ export async function runTransfermarktMarketValuesSync(
     await batch.commit();
   }
 
-  // Actualizăm ofertele automate de ligă (fără licitator) din transfer_market cu noile cote
-  const marketSnap = await firestore.collection('transfer_market').get();
+  // Actualizăm ofertele automate de ligă (fără licitator / fără oferte secrete active) din transfer_market cu noile cote
+  const [marketSnap, activeBidsSnap] = await Promise.all([
+    firestore.collection('transfer_market').get(),
+    firestore.collection('market_bids').select('itemId').get(),
+  ]);
+  const itemsWithBids = new Set<string>();
+  activeBidsSnap.forEach((bDoc) => {
+    const bItemId = String(bDoc.data()?.itemId || '').trim();
+    if (bItemId) itemsWithBids.add(bItemId);
+  });
   const marketOps: Array<{
     ref: FirebaseFirestore.DocumentReference;
     data: Record<string, any>;
@@ -4240,7 +4248,7 @@ export async function runTransfermarktMarketValuesSync(
     const m = docSnap.data();
     const pId = String(m.playerId || '');
     const nextVal = updatedValueById.get(pId);
-    if (nextVal && m.isLeagueListing === true && !m.highestBidderId) {
+    if (nextVal && m.isLeagueListing === true && !m.highestBidderId && !itemsWithBids.has(docSnap.id)) {
       marketOps.push({
         ref: docSnap.ref,
         data: {

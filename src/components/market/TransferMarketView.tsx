@@ -118,18 +118,20 @@ export const TransferMarketView: React.FC = () => {
   // Listings available to buy (excluding players listed by current user's club, newest first)
   const buyableMarketItems = sortedMarketItems.filter((item) => item.sellerId !== user.id);
 
-  // Initialize bid inputs when items change
+  // Initialize bid inputs when items change (starting from user's active bid or leagueBaseOffer)
   useEffect(() => {
     setCustomBidInputs((prev) => {
       const updated = { ...prev };
       unifiedMarketItems.forEach((item) => {
-        if (!updated[item.id]) {
-          updated[item.id] = item.currentBid + 50000;
+        if (updated[item.id] === undefined) {
+          const myActiveBid = (item.receivedOffers || []).find((o) => o.bidderId === user.id);
+          const baseFloor = item.leagueBaseOffer || item.currentBid;
+          updated[item.id] = myActiveBid ? myActiveBid.amount : baseFloor;
         }
       });
       return updated;
     });
-  }, [unifiedMarketItems]);
+  }, [unifiedMarketItems, user.id]);
 
   const resolveClub = (clubId: string) =>
     clubs.find((c) => c.id === clubId) || SUPERLIGA_CLUBS.find((c) => c.id === clubId);
@@ -180,7 +182,12 @@ export const TransferMarketView: React.FC = () => {
       return;
     }
 
-    const offerAmount = customBidInputs[itemId] || item.currentBid + 50000;
+    const myActiveBid = (item.receivedOffers || []).find((o) => o.bidderId === user.id);
+    const minBidFloor = item.leagueBaseOffer || item.currentBid;
+    const offerAmount =
+      customBidInputs[itemId] !== undefined
+        ? customBidInputs[itemId]
+        : (myActiveBid?.amount ?? minBidFloor);
     const player = players.find((p) => p.id === item.playerId);
     const resultingBudget = user.budget - offerAmount;
 
@@ -502,9 +509,17 @@ export const TransferMarketView: React.FC = () => {
                 const club = resolveClub(player.clubId);
                 const badge = getPositionBadge(player.position);
                 const isSellerMe = item.sellerId === user.id;
-                const isHighestBidderMe = item.highestBidderId === user.id;
-                const currentBidVal = customBidInputs[item.id] || item.currentBid + 50000;
+                const minBidFloor = item.leagueBaseOffer || item.currentBid;
                 const myOffersForThisItem = (item.receivedOffers || []).filter((o) => o.bidderId === user.id);
+                const defaultBidVal = myOffersForThisItem[0]?.amount ?? minBidFloor;
+                const currentBidVal =
+                  customBidInputs[item.id] !== undefined ? customBidInputs[item.id] : defaultBidVal;
+                const matchesCount =
+                  typeof player.matchesPlayed === 'number'
+                    ? player.matchesPlayed
+                    : player.stats?.matches ?? 0;
+                const totalPoints = typeof player.pointsTotal === 'number' ? player.pointsTotal : 0;
+                const avgPoints = matchesCount > 0 ? (totalPoints / matchesCount).toFixed(1) : '0.0';
 
                 return (
                   <div
@@ -537,13 +552,13 @@ export const TransferMarketView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Player Preview Showcase (Poza 50% din lățime) */}
+                    {/* Player Preview Showcase: Poza 40% stânga + detalii fotbalist dreapta */}
                     <div
                       onClick={() => setSelectedPlayerForDetail(player)}
-                      className="flex flex-col items-center text-center p-3 rounded-2xl bg-slate-950/40 border border-slate-800/80 cursor-pointer group hover:border-emerald-500/40 transition-all space-y-2.5"
+                      className="flex items-center gap-3.5 text-left p-3 rounded-2xl bg-slate-950/40 border border-slate-800/80 cursor-pointer group hover:border-emerald-500/40 transition-all"
                     >
-                      {/* 50% Width Photo */}
-                      <div className="w-1/2 max-w-[170px] aspect-square rounded-2xl overflow-hidden border-2 border-slate-700 shadow-md bg-slate-950 group-hover:scale-105 transition-transform shrink-0 relative">
+                      {/* 40% Width Square Photo */}
+                      <div className="w-[40%] shrink-0 aspect-square rounded-2xl overflow-hidden border-2 border-slate-700 shadow-md bg-slate-950 group-hover:scale-[1.03] transition-transform relative">
                         <img
                           src={getPlayerDisplayAvatar(player, user.membership)}
                           alt={player.name}
@@ -558,68 +573,47 @@ export const TransferMarketView: React.FC = () => {
                       </div>
 
                       {/* Details */}
-                      <div className="w-full">
-                        <h4 className="text-base font-extrabold uppercase tracking-tight text-white group-hover:text-emerald-400 transition-colors">
-                          {player.name}
-                        </h4>
-                        <span className="text-xs text-slate-400 font-medium block mt-0.5">{club?.name}</span>
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div>
+                          <h4 className="text-base font-extrabold uppercase tracking-tight text-white truncate group-hover:text-emerald-400 transition-colors">
+                            {player.name}
+                          </h4>
+                          <span className="text-xs text-slate-400 font-medium block truncate mt-0.5">
+                            {club?.name}
+                          </span>
+                        </div>
 
-                        <div className="flex items-center justify-center gap-2 mt-1.5 text-xs font-mono flex-wrap">
-                          <span className="text-emerald-400 font-bold bg-emerald-500/10 px-2.5 py-0.5 rounded-lg border border-emerald-500/20">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                          <span className="text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">
                             Cotă: {formatCurrency(player.marketValue)}
                           </span>
-                          <span className="text-amber-400 font-bold bg-amber-500/10 px-2.5 py-0.5 rounded-lg border border-amber-500/20">
-                            {player.pointsTotal} pts sezon
+                          <span className="text-sky-300 font-bold bg-sky-500/10 px-2 py-0.5 rounded-lg border border-sky-500/20">
+                            Medie: {avgPoints} pts
+                          </span>
+                          <span className="text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded-lg border border-amber-500/20">
+                            {totalPoints} pts
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Two KPI Blocks: Oferta Curentă & Mod Transfer / Clauză Transfer Instant */}
-                    <div className="grid grid-cols-2 gap-2.5 p-3 bg-slate-950/60 rounded-2xl border border-slate-800">
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold block">
-                          Oferta Curentă
-                        </span>
-                        <span className="text-base font-black font-mono text-amber-400 block mt-0.5">
-                          {formatFullCurrency(item.currentBid)}
-                        </span>
-                        {/* Fair-Play Anonymity Rule: Bidder identity is strictly hidden */}
-                        {isHighestBidderMe && (
-                          <span className="text-[10px] text-emerald-400 font-bold block truncate mt-0.5">
-                            Oferta ta este în frunte ✓
-                          </span>
-                        )}
-                      </div>
-
-                      {item.isLeagueListing || item.minAskingPrice === null ? (
-                        <div>
-                          <span className="text-[10px] text-slate-400 uppercase font-semibold block">
-                            Mod Transfer
-                          </span>
-                          <span className="text-sm font-black text-indigo-300 block mt-0.5">
-                            Licitație Ligă
-                          </span>
-                          <span className="text-[10px] text-slate-300 block truncate mt-0.5 flex items-center gap-1 font-medium">
-                            <Clock className="w-3 h-3 text-indigo-400 shrink-0" />
-                            <span>Câștigă oferta maximă la expirare</span>
-                          </span>
-                        </div>
-                      ) : (
-                        <div>
+                    {/* Clauză Transfer Instant (€) exclusiv pentru listările managerilor */}
+                    {!item.isLeagueListing && item.minAskingPrice !== null && (
+                      <div className="flex items-center justify-between gap-2 p-2.5 bg-slate-950/60 rounded-2xl border border-slate-800">
+                        <div className="min-w-0">
                           <span className="text-[10px] text-slate-400 uppercase font-semibold block">
                             Clauză Transfer Instant (€)
                           </span>
-                          <span className="text-base font-black font-mono text-emerald-400 block mt-0.5">
-                            {formatFullCurrency(item.minAskingPrice)}
-                          </span>
-                          <span className="text-[10px] text-emerald-300 block truncate mt-0.5 flex items-center gap-1 font-medium">
+                          <span className="text-[10px] text-emerald-300 truncate mt-0.5 flex items-center gap-1 font-medium">
                             <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
                             <span>Transfer instant la această sumă</span>
                           </span>
                         </div>
-                      )}
-                    </div>
+                        <span className="text-base font-black font-mono text-emerald-400 shrink-0">
+                          {formatFullCurrency(item.minAskingPrice)}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Oferta Făcută de Manager cu buton "Retrage oferta" */}
                     {myOffersForThisItem.length > 0 && (
@@ -668,28 +662,59 @@ export const TransferMarketView: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Custom Bid Input & Offer Action: Formatted with dots & FĂ O OFERTĂ */}
+                    {/* Custom Bid Input & Offer Action: -50k/+50k matching input width + FĂ O OFERTĂ */}
                     {!isSellerMe ? (
                       <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                        <div className="flex items-center gap-2">
-                          <div className="relative flex-1 min-w-0">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-xs font-bold">
-                              €
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={currentBidVal ? currentBidVal.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''}
-                              onChange={(e) => {
-                                const digitsOnly = e.target.value.replace(/\D/g, '');
-                                setCustomBidInputs((prev) => ({
-                                  ...prev,
-                                  [item.id]: digitsOnly ? parseInt(digitsOnly, 10) : 0,
-                                }));
-                              }}
-                              placeholder="Introdu suma dorită..."
-                              className="w-full pl-8 pr-3 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tracking-wide"
-                            />
+                        <div className="flex items-start gap-2">
+                          <div className="flex-1 min-w-0 flex flex-col gap-2">
+                            <div className="relative w-full">
+                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-xs font-bold">
+                                €
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={currentBidVal ? currentBidVal.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''}
+                                onChange={(e) => {
+                                  const digitsOnly = e.target.value.replace(/\D/g, '');
+                                  setCustomBidInputs((prev) => ({
+                                    ...prev,
+                                    [item.id]: digitsOnly ? parseInt(digitsOnly, 10) : 0,
+                                  }));
+                                }}
+                                placeholder="Introdu suma dorită..."
+                                className="w-full pl-8 pr-3 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tracking-wide"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 w-full">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCustomBidInputs((prev) => ({
+                                    ...prev,
+                                    [item.id]: Math.max(minBidFloor, (currentBidVal || minBidFloor) - 50000),
+                                  }));
+                                }}
+                                className="w-full py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono font-bold text-xs border border-slate-700 active:scale-95 transition-all text-center"
+                                title="Scade 50.000€"
+                              >
+                                -50k
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCustomBidInputs((prev) => ({
+                                    ...prev,
+                                    [item.id]: (currentBidVal || minBidFloor) + 50000,
+                                  }));
+                                }}
+                                className="w-full py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono font-bold text-xs border border-slate-700 active:scale-95 transition-all text-center"
+                                title="Adaugă 50.000€"
+                              >
+                                +50k
+                              </button>
+                            </div>
                           </div>
 
                           <button
@@ -701,43 +726,16 @@ export const TransferMarketView: React.FC = () => {
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomBidInputs((prev) => ({
-                                ...prev,
-                                [item.id]: Math.max(item.currentBid + 10000, (currentBidVal || item.currentBid) - 50000),
-                              }));
-                            }}
-                            className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono font-bold text-xs border border-slate-700 active:scale-95 transition-all"
-                            title="Scade 50.000€"
-                          >
-                            -50k
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomBidInputs((prev) => ({
-                                ...prev,
-                                [item.id]: (currentBidVal || item.currentBid) + 50000,
-                              }));
-                            }}
-                            className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono font-bold text-xs border border-slate-700 active:scale-95 transition-all"
-                            title="Adaugă 50.000€"
-                          >
-                            +50k
-                          </button>
-                        </div>
-
                         {currentBidVal > 0 && (
                           <div className="flex items-center justify-between text-[11px] font-mono px-1">
                             <span className="text-slate-400">
                               Valoare introdusă: <b className="text-emerald-400">{currentBidVal.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} €</b>
                             </span>
-                            <span className="text-slate-500">
-                              Minim acceptat: {(item.currentBid + 10000).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} €
-                            </span>
+                            {!item.isLeagueListing && (
+                              <span className="text-slate-500">
+                                Minim acceptat: {minBidFloor.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} €
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
@@ -937,13 +935,15 @@ export const TransferMarketView: React.FC = () => {
                                     <span>Acceptă</span>
                                   </button>
 
-                                  <button
-                                    onClick={() => handleRefuseOffer(item.id, offer.id)}
-                                    className="py-1.5 px-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-xs font-semibold transition-colors flex items-center gap-1 active:scale-95"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                    <span>Refuză</span>
-                                  </button>
+                                  {offer.bidderId !== 'superliga_lpf' && (
+                                    <button
+                                      onClick={() => handleRefuseOffer(item.id, offer.id)}
+                                      className="py-1.5 px-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-xs font-semibold transition-colors flex items-center gap-1 active:scale-95"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                      <span>Refuză</span>
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             ))}

@@ -268,6 +268,86 @@ export function subscribeToMarketListings(
   );
 }
 
+export interface SecretMarketBidDoc {
+  id: string;
+  itemId: string;
+  leagueId: string;
+  playerId: string;
+  sellerId: string;
+  bidderId: string;
+  bidderName: string;
+  amount: number;
+  time: string;
+  status: 'pending' | 'accepted' | 'refused';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+function subscribeToMarketBidsByField(
+  fieldName: 'bidderId' | 'sellerId',
+  uid: string | undefined | null,
+  onUpdate: (bids: SecretMarketBidDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  if (!uid || !auth.currentUser) {
+    onUpdate([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'market_bids'), where(fieldName, '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const bids: SecretMarketBidDoc[] = [];
+      snap.forEach((d) => {
+        const data = d.data() as Partial<SecretMarketBidDoc> | undefined;
+        if (data && data.itemId && data.bidderId) {
+          bids.push({
+            id: data.id || d.id,
+            itemId: data.itemId,
+            leagueId: data.leagueId || '',
+            playerId: data.playerId || '',
+            sellerId: data.sellerId || '',
+            bidderId: data.bidderId,
+            bidderName: data.bidderName || '',
+            amount: Number(data.amount) || 0,
+            time: data.time || '',
+            status: data.status || 'pending',
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt,
+          });
+        }
+      });
+      onUpdate(bids);
+    },
+    (err) => {
+      console.error(`[MarketService] Eroare la abonarea la market_bids (${fieldName}):`, err);
+      if (onError) onError(err);
+    }
+  );
+}
+
+/**
+ * Abonează aplicația la propriile oferte secrete plasate de utilizator (`market_bids` unde `bidderId == uid`).
+ */
+export function subscribeToMyMarketBids(
+  uid: string | undefined | null,
+  onUpdate: (bids: SecretMarketBidDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return subscribeToMarketBidsByField('bidderId', uid, onUpdate, onError);
+}
+
+/**
+ * Abonează aplicația la ofertele secrete primite pentru jucătorii listați de utilizator (`market_bids` unde `sellerId == uid`).
+ */
+export function subscribeToSellerReceivedBids(
+  uid: string | undefined | null,
+  onUpdate: (bids: SecretMarketBidDoc[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return subscribeToMarketBidsByField('sellerId', uid, onUpdate, onError);
+}
+
 /**
  * Abonează aplicația în timp real la tranzacțiile utilizatorului curent (`transactions` unde `userId == uid`).
  */

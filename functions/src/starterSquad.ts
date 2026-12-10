@@ -132,10 +132,13 @@ export async function prepareStarterCatalogBeforeTx(
   firestore: FirebaseFirestore.Firestore,
   leagueId?: string
 ): Promise<PreparedStarterCatalog> {
-  const [playersSnap, marketSnap, hiddenSets] = await Promise.all([
+  const [playersSnap, marketSnap, bidsSnap, hiddenSets] = await Promise.all([
     firestore.collection('all_players').get(),
     leagueId
       ? firestore.collection('transfer_market').where('leagueId', '==', leagueId).get()
+      : Promise.resolve(null),
+    leagueId
+      ? firestore.collection('market_bids').where('leagueId', '==', leagueId).get()
       : Promise.resolve(null),
     loadHiddenCatalogSets(firestore),
   ]);
@@ -163,6 +166,14 @@ export async function prepareStarterCatalogBeforeTx(
     });
   });
 
+  const itemsWithSecretBids = new Set<string>();
+  if (bidsSnap) {
+    bidsSnap.forEach((bDoc) => {
+      const bItemId = String(bDoc.data()?.itemId || '').trim();
+      if (bItemId) itemsWithSecretBids.add(bItemId);
+    });
+  }
+
   const listedPlayerIds = new Set<string>();
   const claimableLeagueListingIds = new Set<string>();
   if (marketSnap) {
@@ -172,6 +183,7 @@ export async function prepareStarterCatalogBeforeTx(
       if (!pId) return;
       listedPlayerIds.add(pId);
       const hasHumanOffer =
+        itemsWithSecretBids.has(docSnap.id) ||
         (typeof mData.highestBidderId === 'string' &&
           mData.highestBidderId.length > 0 &&
           mData.highestBidderId !== 'superliga_lpf') ||
@@ -447,10 +459,17 @@ export async function generateStarterSquadForLeagueInTx(
     firestore.collection('transfer_market').doc(`${leagueId}_${id}`)
   );
 
-  const [freshPlayerSnaps, freshMarketSnaps] = await Promise.all([
+  const [freshPlayerSnaps, freshMarketSnaps, freshBidsSnap] = await Promise.all([
     tx.getAll(...playerRefs),
     tx.getAll(...marketRefs),
+    tx.get(firestore.collection('market_bids').where('leagueId', '==', leagueId)),
   ]);
+
+  const txItemsWithSecretBids = new Set<string>();
+  freshBidsSnap.forEach((bDoc) => {
+    const bItemId = String(bDoc.data()?.itemId || '').trim();
+    if (bItemId) txItemsWithSecretBids.add(bItemId);
+  });
 
   const byPosition: Record<ServerPlayerPosition, StarterCandidatePlayer[]> = {
     GK: [],
@@ -489,6 +508,7 @@ export async function generateStarterSquadForLeagueInTx(
     if (mSnap.exists) {
       const mData = mSnap.data() || {};
       const hasHumanOffer =
+        txItemsWithSecretBids.has(mSnap.id) ||
         (typeof mData.highestBidderId === 'string' &&
           mData.highestBidderId.length > 0 &&
           mData.highestBidderId !== 'superliga_lpf') ||
