@@ -6,11 +6,12 @@ import {
   LIVE_SCORING_CATEGORIES,
   SPORTMONKS_ACTION_POINTS,
   SPORTMONKS_ACTION_LABELS,
+  SPORTMONKS_OWN_GOAL_TYPE_ID,
   extractDetailValue,
 } from '../../utils/scoringEngine';
 import { useFantasy } from '../../context/FantasyContext';
 import { LiveActionMinuteTracker } from '../../services/liveActionTracker';
-import { X, Activity, Flame, Shield, Award, AlertCircle, Clock, CheckCircle2, ChevronRight, BookOpen, FileSpreadsheet } from 'lucide-react';
+import { X, Activity, Flame, BookOpen, FileSpreadsheet, Lock } from 'lucide-react';
 import { GoogleSheetsExportModal } from '../common/GoogleSheetsExportModal';
 import { AnimatedScoreBadge } from '../common/AnimatedScoreBadge';
 import { CORVINUL_SPORTMONKS_PLAYER_MAP } from '../../data/superligaAll16ClubsPlayers';
@@ -42,6 +43,7 @@ const posColorMap: Record<PlayerPosition, { bg: string; text: string }> = {
 // Titluri 100% în limba română pentru fiecare tip de eveniment (fără termeni în engleză)
 const RO_EVENT_TITLES: Record<string, string> = {
   goal: 'Gol Marcat',
+  own_goal: 'Autogol',
   assist: 'Pasă de Gol (Assist)',
   shot_on_target: 'Șut pe Poartă',
   shot_missed: 'Șut Ratat / pe Lângă',
@@ -74,6 +76,7 @@ const RO_EVENT_TITLES: Record<string, string> = {
   red_card: 'Cartonaș Roșu',
   save: 'Paradă Portar',
   save_in_box: 'Paradă din Careu',
+  penalty_save: 'Penalty Apărat',
   punch: 'Minge Boxată',
   keeper_sweeper: 'Ieșire din Careu (Sweeper)',
   high_claim: 'Centrare Reținută',
@@ -105,6 +108,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     demoEventsByPlayer,
     currentSeasonGameweek,
     currentRound,
+    isOverdraftPenalized,
   } = useFantasy();
   const resolveClub = (clubId?: string) =>
     clubId ? clubs.find((c) => c.id === clubId) || SUPERLIGA_CLUBS.find((c) => c.id === clubId) : undefined;
@@ -191,17 +195,13 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     1491: 'duel_lost',
     27266: 'aerial_lost',
     110: 'dribbled_past',
-    58: 'shot_blocked',
-    102: 'shot_blocked',
     104: 'save_in_box',
     56: 'foul',
-    89: 'foul',
     96: 'foul_drawn',
     84: 'yellow_card',
     83: 'red_card',
     82: 'penalty_conceded',
     57: 'save',
-    126: 'penalty_save',
     113: 'penalty_save',
     103: 'punch',
     76: 'keeper_sweeper',
@@ -209,11 +209,11 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     582: 'goal_line_clearance',
     571: 'error_lead_to_goal',
     27264: 'long_pass',
-    62: 'long_pass',
     66: 'interception',
     97: 'shot_blocked',
     27269: 'pass_forward',
     583: 'tackle',
+    [SPORTMONKS_OWN_GOAL_TYPE_ID]: 'own_goal',
   };
 
   // Determinare statut real în meci (Titular vs Rezervă intrată de pe bancă)
@@ -302,6 +302,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     // Asigură că Golurile, Pasele de Gol și Cartonașele au minutul real oficial
     const realEventsFromApi = activeSmMatch?.events || matchFixture?.events || [];
     let officialGoalsCount = 0;
+    let officialOwnGoalsCount = 0;
     let officialAssistsCount = 0;
     let officialYellowCardsCount = 0;
     let officialRedCardsCount = 0;
@@ -316,12 +317,43 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       const isAssistingPlayer =
         (smId && e.related_player_id === smId) ||
         (e.related_player_name && player.name && ((lastName && e.related_player_name.toLowerCase().includes(lastName.toLowerCase())) || player.name.toLowerCase().includes(e.related_player_name.toLowerCase())));
-      const evCode = (e.type?.code || e.type_code || e.type?.name || '').toLowerCase();
-      const evName = (e.type?.name || '').toLowerCase();
+      const evCode = String(e.type?.code || e.type_code || e.type?.developer_name || e.type?.name || '').toLowerCase();
+      const evName = String(e.type?.name || '').toLowerCase();
       const min = Number(e.minute) || 1;
+      const isOwnGoalEvent =
+        Number(e.type_id) === 15 ||
+        e.type === 'own_goal' ||
+        evCode.includes('own') ||
+        evName.includes('own') ||
+        evName.includes('autogol');
 
-      // A. Gol marcat direct de acest fotbalist (minutul exact oficial din API!)
-      if (isDirectPlayer && (evCode.includes('goal') || evName.includes('goal') || e.type_id === 14 || e.type_id === 15)) {
+      // A0. Autogol marcat direct de acest fotbalist (-25p, NU +50p!)
+      if (isDirectPlayer && isOwnGoalEvent) {
+        officialOwnGoalsCount += 1;
+        evs.push({
+          id: `sm_real_owngoal_${player.id}_${e.id || min}`,
+          minute: min,
+          type: 'own_goal',
+          playerId: player.id,
+          playerName: player.name,
+          clubId: player.clubId,
+          pointsChange: -25,
+          description: 'Autogol (-25p)',
+        });
+      }
+
+      // A. Gol marcat direct de acest fotbalist (exclus autogolurile!)
+      const isRegularGoalEvent =
+        !isOwnGoalEvent &&
+        (Number(e.type_id) === 14 ||
+          Number(e.type_id) === 16 ||
+          Number(e.type_id) === 17 ||
+          e.type === 'goal' ||
+          ((evCode.includes('goal') || evName.includes('goal')) &&
+            !evCode.includes('miss') &&
+            !evName.includes('miss')));
+
+      if (isDirectPlayer && isRegularGoalEvent) {
         officialGoalsCount += 1;
         evs.push({
           id: `sm_real_goal_${player.id}_${e.id || min}`,
@@ -336,7 +368,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       }
 
       // B. Pasă de gol (Assist) oferită de acest fotbalist (minutul exact oficial din API!)
-      if (isAssistingPlayer && (evCode.includes('goal') || evName.includes('goal') || e.type_id === 14 || e.type_id === 15)) {
+      if (isAssistingPlayer && isRegularGoalEvent) {
         officialAssistsCount += 1;
         evs.push({
           id: `sm_real_assist_${player.id}_${e.id || min}`,
@@ -486,31 +518,55 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       }
     }
 
-    // 1. Acțiuni pure de joc (afișate fiecare separat / extra, nu grupate, cu anti-duplicare pentru cele preluate deja din events)
+    // 1. Acțiuni pure de joc (deduplicate identic cu calculateLivePointsFromSportmonks)
     let explicitPassErrorsCount = 0;
+    const detailCounts = new Map<number, number>();
     for (const d of smData.details) {
-      if (d.type_id === 119 || d.type_id === 117172) continue;
+      const tid = Number(d.type_id);
+      if (!Number.isFinite(tid)) continue;
+      detailCounts.set(tid, (detailCounts.get(tid) ?? 0) + extractDetailValue(d));
+    }
+    const count104 = detailCounts.get(104) ?? 0;
+    const count27269 = detailCounts.get(27269) ?? 0;
+    const has27267 = detailCounts.has(27267);
+    const has100 = detailCounts.has(100);
+    const has123 = detailCounts.has(123);
+
+    for (const d of smData.details) {
+      const tid = Number(d.type_id);
+      if (tid === 119 || tid === 117172) continue;
+      // ID-uri eliminate sau aliasuri deduplicate
+      if (tid === 58 || tid === 102 || tid === 89 || tid === 62 || tid === 126) continue;
+      if (tid === 78 && has27267) continue;
+      if (tid === 66 && has100) continue;
+      if (tid === 27264 && has123) continue;
+
       const rawCount = extractDetailValue(d);
 
       // Cartonașele sunt validate și afișate exclusiv din evenimentele oficiale de protocol API (realEventsFromApi)
-      if (d.type_id === 84 || d.type_id === 83) {
+      if (tid === 84 || tid === 83) {
         if (realEventsFromApi.length > 0) {
           continue;
         }
       }
 
-      // Eliminăm dublarea golurilor și paselor de gol deja extrase din events oficial
+      // Eliminăm dublarea golurilor, autogolurilor și paselor de gol deja extrase din events oficial
       let count = rawCount;
-      if (d.type_id === 52) count = Math.max(0, rawCount - officialGoalsCount);
-      if (d.type_id === 79) count = Math.max(0, rawCount - officialAssistsCount);
-      if (d.type_id === 84) count = Math.max(0, rawCount - officialYellowCardsCount);
-      if (d.type_id === 83) count = Math.max(0, rawCount - officialRedCardsCount);
+      if (tid === 52) count = Math.max(0, rawCount - officialGoalsCount);
+      if (tid === SPORTMONKS_OWN_GOAL_TYPE_ID) {
+        count = Math.max(0, rawCount - officialOwnGoalsCount);
+      }
+      if (tid === 79) count = Math.max(0, rawCount - officialAssistsCount);
+      if (tid === 84) count = Math.max(0, rawCount - officialYellowCardsCount);
+      if (tid === 83) count = Math.max(0, rawCount - officialRedCardsCount);
+      if (tid === 57) count = Math.max(0, rawCount - count104);
+      if (tid === 116 && count27269 > 0) count = Math.max(0, rawCount - count27269);
 
-      const rule = SPORTMONKS_ACTION_LABELS[d.type_id];
-      const pts = SPORTMONKS_ACTION_POINTS[d.type_id];
-      const evType = SPORTMONKS_TYPE_TO_EVENT_TYPE[d.type_id] || (d.type_id === 114 ? 'pass_error' : 'pass_forward');
+      const rule = SPORTMONKS_ACTION_LABELS[tid];
+      const pts = SPORTMONKS_ACTION_POINTS[tid];
+      const evType = SPORTMONKS_TYPE_TO_EVENT_TYPE[tid] || (tid === 114 ? 'pass_error' : 'pass_forward');
 
-      if (d.type_id === 114) {
+      if (tid === 114) {
         explicitPassErrorsCount += rawCount;
       }
 
@@ -661,7 +717,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       return [...playerDemoEvents, ...playerFixtureEvents];
     }
     if (smGeneratedEvents.length > 0) {
-      return [...playerFixtureEvents, ...smGeneratedEvents];
+      return smGeneratedEvents;
     }
     return playerFixtureEvents;
   }, [playerDemoEvents, playerFixtureEvents, smGeneratedEvents]);
@@ -700,13 +756,14 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       : playerDemoEvents.length > 0
       ? eventsSum
       : resolvedBasePoints || (playerEvents.length > 0 ? eventsSum : 0);
-  const multiplier = isCaptain ? 2 : 1;
-  const totalEarned = basePoints * multiplier;
+  // Punctajul afișat pe jucător este strict 1x; x2 se aplică exclusiv la finalizare în clasamentul ligii
+  const totalEarned = basePoints;
 
   const getEventIcon = (type: MatchLiveEvent['type']) => {
     switch (type) {
       // Pase & Atac
       case 'goal': return '⚽';
+      case 'own_goal': return '🥅';
       case 'assist': return '🎯';
       case 'shot_on_target': return '🔥';
       case 'shot_missed': return '💨';
@@ -744,7 +801,8 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
 
       // Portar
       case 'save':
-      case 'save_in_box': return '🧤';
+      case 'save_in_box':
+      case 'penalty_save': return '🧤';
       case 'punch': return '👊';
       case 'keeper_sweeper': return '🏃';
       case 'high_claim': return '👐';
@@ -827,7 +885,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   {isCaptain && (
                     <>
                       <span>·</span>
-                      <span className="text-amber-400 font-bold">Căpitan (x2)</span>
+                      <span className="text-amber-400 font-bold">Căpitan · x2 la finalizare în clasament</span>
                     </>
                   )}
                 </div>
@@ -839,11 +897,25 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
               <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block mb-0.5">
                 Puncte Etapă
               </span>
-              <AnimatedScoreBadge score={totalEarned} prefixPlus={true} suffix="pts" size="lg" />
-              {isCaptain && (
-                <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
-                  ({basePoints}p x 2 Căpitan)
-                </span>
+              {isOverdraftPenalized ? (
+                <div className="flex flex-col items-end gap-1">
+                  <span className="px-2.5 py-1 rounded-xl bg-slate-800/90 text-amber-300 font-mono text-xs font-bold border border-amber-500/30 inline-flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Blocat</span>
+                  </span>
+                  <span className="text-[9px] text-amber-400/90 font-semibold">
+                    Blocat · Sold negativ
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <AnimatedScoreBadge score={totalEarned} prefixPlus={true} suffix="pts" size="lg" />
+                  {isCaptain && (
+                    <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
+                      x2 la finalizare în clasament
+                    </span>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -952,7 +1024,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                     Acțiuni Înregistrate în Timp Real
                   </span>
                   {playerEvents.map((ev) => {
-                    const eventPoints = ev.pointsChange * multiplier;
+                    const eventPoints = ev.pointsChange;
                     return (
                       <div
                         key={ev.id}
@@ -993,11 +1065,6 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                           >
                             {eventPoints >= 0 ? `+${eventPoints}` : eventPoints} pts
                           </span>
-                          {isCaptain && (
-                            <span className="text-[9px] text-amber-300 font-mono block mt-0.5 font-bold">
-                              x2 (C)
-                            </span>
-                          )}
                         </div>
                       </div>
                     );

@@ -13,6 +13,7 @@ export const SCORING_RULES = {
   CROSS_SUCCESSFUL: 3,         // centrare reusita +3p
   SHOT_ON_TARGET: 10,          // sut pe poarta +10p
   GOAL: 50,                    // gol +50p
+  OWN_GOAL: -25,               // autogol -25p
   DRIBBLE_SUCCESS: 5,          // dribling reusit +5p
   DISPOSSESSED: -3,            // deposedat -3p
   PASS_ERROR: -1,              // pasa gresita -1p
@@ -81,6 +82,8 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
       return SCORING_RULES.SHOT_ON_TARGET;
     case 'goal':
       return SCORING_RULES.GOAL;
+    case 'own_goal':
+      return SCORING_RULES.OWN_GOAL;
     case 'dribble_success':
       return SCORING_RULES.DRIBBLE_SUCCESS;
     case 'pass_error':
@@ -217,6 +220,7 @@ export const LIVE_SCORING_CATEGORIES: ScoringRuleCategory[] = [
       { label: 'Duel aerian pierdut', points: '-1p', type: 'neg' },
       { label: 'Driblat de adversar', points: '-3p', type: 'neg' },
       { label: 'Greșeală la gol', points: '-25p', type: 'neg' },
+      { label: 'Autogol', points: '-25p', type: 'neg' },
     ],
   },
   {
@@ -295,6 +299,11 @@ export function calculatePlayerRating(player: Player): number {
 }
 
 /**
+ * ID sintetic intern pentru autogol extras din `match.events` (type_id === 15 / 'own').
+ */
+export const SPORTMONKS_OWN_GOAL_TYPE_ID = 999015;
+
+/**
  * Maparea type_id Sportmonks -> Punctajele definite în sistemul Kickbase SuperManager
  * Verificat direct pe schema oficială Sportmonks Football v3
  */
@@ -309,53 +318,49 @@ export const SPORTMONKS_ACTION_POINTS: Record<number, number> = {
   99: 3,       // Accurate Crosses (+3p)
   109: 5,      // Successful Dribbles (+5p)
   123: 3,      // Long Balls Won (+3p)
+  27264: 3,    // Successful Long Passes (+3p, fallback dacă 123 lipsește)
   85: 25,      // Penalty won (+25p)
   91: -30,     // Penalty missed (-30p)
 
   // Pase & Posesie
   116: 1,      // Accurate Passes (+1p)
+  27269: 2,    // Passes In Final Third (+2p total; +1p suplimentar peste 116 când 116 este prezent)
   114: -1,     // Inaccurate Passes / Pasă greșită (-1p)
   94: -3,      // Dispossessed / Minge Pierdută (-3p)
 
   // Dueluri & Apărare
   100: 3,      // Interceptions (+3p)
+  66: 3,       // Successful Interceptions (+3p, fallback dacă 100 lipsește)
   101: 3,      // Clearances (+3p)
   27267: 3,    // Tackles Won (+3p)
-  78: 3,       // Tackles (+3p)
+  78: 3,       // Tackles (+3p, fallback dacă 27267 lipsește)
+  583: 3,      // Last Man Tackle (+3p)
   106: 3,      // Duels Won (+3p)
   107: 3,      // Aerials Won (+3p)
   1491: -3,    // Duels Lost (-3p)
   27266: -1,   // Aerials Lost (-1p)
   110: -3,     // Dribbled Past (-3p)
-  58: 3,       // Shots Blocked (+3p)
-  102: 3,      // Shot Blocked (+3p)
+  97: 3,       // Blocked Shots defensiv (+3p)
 
   // Disciplină & Faulturi
   56: -3,      // Fouls Committed (-3p)
-  89: -3,      // Fouls (-3p)
   96: 1,       // Fouls Drawn (+1p)
   84: -15,     // Yellowcards (-15p)
   83: -50,     // Redcards (-50p)
   82: -25,     // Penalty Conceded (-25p)
 
   // Portari
-  57: 5,       // Saves (+5p)
+  57: 5,       // Saves total (+5p pentru cele din afara careului)
   104: 10,     // Saves inside box (+10p)
   103: 3,      // Punches / Minge boxată (+3p)
   76: 5,       // Goalkeeper Comes Out / Ieșire din poartă (+5p)
   584: 3,      // Good High Claim / Minge înaltă prinsă (+3p)
-  126: 25,     // Penalty Save (+25p)
   113: 25,     // Penalties Saved (+25p)
 
-  // Acțiuni speciale & defensive
+  // Acțiuni speciale & autogol
   582: 25,     // Clearance Offline / Respingere de pe linia porții (+25p)
   571: -25,    // Error Lead To Goal / Greșeală ce a dus la gol (-25p)
-  27264: 3,    // Successful Long Passes (+3p)
-  62: 3,       // Long Passes (+3p)
-  66: 3,       // Successful Interceptions (+3p)
-  97: 3,       // Blocked Shots (+3p)
-  27269: 1,    // Passes In Final Third (+1p)
-  583: 3,      // Last Man Tackle (+3p)
+  [SPORTMONKS_OWN_GOAL_TYPE_ID]: -25, // Autogol (-25p)
 };
 
 export const SPORTMONKS_ACTION_LABELS: Record<number, { label: string; icon: string }> = {
@@ -369,7 +374,6 @@ export const SPORTMONKS_ACTION_LABELS: Record<number, { label: string; icon: str
   109: { label: 'Dribling Reușit', icon: '🕺' },
   123: { label: 'Pasă Lungă Câștigată', icon: '📡' },
   27264: { label: 'Pasă Lungă Reușită', icon: '📡' },
-  62: { label: 'Pasă Lungă', icon: '📡' },
   27269: { label: 'Pasă în Treimea Adversă', icon: '↗️' },
   85: { label: 'Penalty Obținut', icon: '🌟' },
   91: { label: 'Penalty Ratat', icon: '🤦' },
@@ -387,14 +391,11 @@ export const SPORTMONKS_ACTION_LABELS: Record<number, { label: string; icon: str
   107: { label: 'Duel Aerian Câștigat', icon: '🦘' },
   1491: { label: 'Duel Pierdut', icon: '📉' },
   27266: { label: 'Duel Aerian Pierdut', icon: '⬇️' },
-  110: { label: 'Driblat de Adversar', icon: '🔄' },
-  58: { label: 'Șut Blocat', icon: '🛑' },
-  102: { label: 'Șut Blocat', icon: '🛑' },
   97: { label: 'Șut Blocat', icon: '🛑' },
+  110: { label: 'Driblat de Adversar', icon: '🔄' },
   104: { label: 'Paradă din Careu Portar', icon: '🧱' },
   571: { label: 'Greșeală ce a dus la Gol', icon: '💥' },
   56: { label: 'Fault Comis', icon: '🚷' },
-  89: { label: 'Fault Comis', icon: '🚷' },
   96: { label: 'Fault Obținut', icon: '🤕' },
   84: { label: 'Cartonaș Galben', icon: '🟨' },
   83: { label: 'Cartonaș Roșu', icon: '🟥' },
@@ -403,9 +404,37 @@ export const SPORTMONKS_ACTION_LABELS: Record<number, { label: string; icon: str
   103: { label: 'Minge Boxată (Portar)', icon: '👊' },
   76: { label: 'Ieșire din Poartă (Sweeper)', icon: '🏃' },
   584: { label: 'Minge Înaltă Prinsă', icon: '👐' },
-  126: { label: 'Penalty Apărat de Portar', icon: '🧤' },
   113: { label: 'Penalty Apărat', icon: '🧤' },
+  [SPORTMONKS_OWN_GOAL_TYPE_ID]: { label: 'Autogol', icon: '🥅' },
 };
+
+const SPECIAL_HANDLED_SPORTMONKS_TYPES = new Set<number>([
+  119,
+  117172,
+  80,
+  57,
+  104,
+  116,
+  27269,
+  114,
+  27267,
+  78,
+  100,
+  66,
+  123,
+  27264,
+  97,
+  58,
+  102,
+  56,
+  89,
+  62,
+  113,
+  126,
+  83,
+  84,
+  SPORTMONKS_OWN_GOAL_TYPE_ID,
+]);
 
 export function extractDetailValue(item: any): number {
   if (!item) return 0;
@@ -420,58 +449,74 @@ export function calculateLivePointsFromSportmonks(
   details: Array<{ type_id: number; data?: { value?: any }; value?: any }>
 ): number {
   if (!Array.isArray(details)) return 0;
-  let points = 0;
-  let hasExplicitPassError = false;
-  let totalPasses = 0;
-  let accuratePasses = 0;
 
-  let yellowCardCount = 0;
-  let redCardCount = 0;
-
+  const counts = new Map<number, number>();
   for (const item of details) {
-    // Ignorăm minute jucate (type_id 119) din acțiunile pure - e calculat contextual
-    if (item.type_id === 119 || item.type_id === 117172) continue;
-
-    // Gestionăm cartonașele separat pentru a respecta regula: eliminare = -50p (nu se cumulează la -80p)
-    if (item.type_id === 84) {
-      yellowCardCount += extractDetailValue(item);
-      continue;
-    }
-    if (item.type_id === 83) {
-      redCardCount += extractDetailValue(item);
-      continue;
-    }
-
-    if (item.type_id === 114) {
-      hasExplicitPassError = true;
-    }
-    if (item.type_id === 80) {
-      totalPasses = extractDetailValue(item);
-    }
-    if (item.type_id === 116) {
-      accuratePasses = extractDetailValue(item);
-    }
-
-    const pts = SPORTMONKS_ACTION_POINTS[item.type_id] || 0;
-    const count = extractDetailValue(item);
-    points += pts * count;
+    const typeId = Number(item?.type_id);
+    if (!Number.isFinite(typeId) || typeId === 119 || typeId === 117172) continue;
+    const val = extractDetailValue(item);
+    counts.set(typeId, (counts.get(typeId) ?? 0) + val);
   }
 
-  // Punctaj disciplină conform deciziei utilizatorului:
-  // Dacă jucătorul a fost eliminat (roșu direct sau al doilea galben): -50p
-  // Dacă a primit doar galben: -15p per cartonaș
+  let points = 0;
+
+  // 1. Parade portar (57 = total parade, 104 = parade din careu): fără dublă contorizare
+  const saves57 = counts.get(57) ?? 0;
+  const savesInsideBox104 = counts.get(104) ?? 0;
+  const savesOutsideBox = Math.max(0, saves57 - savesInsideBox104);
+  points += savesOutsideBox * SCORING_RULES.SAVE + savesInsideBox104 * SCORING_RULES.SAVE_IN_BOX;
+
+  // 2. Pase (116 = pase precise, 27269 = pase în treimea adversă +2p total per pasă)
+  const accurate116 = counts.get(116) ?? 0;
+  const finalThird27269 = counts.get(27269) ?? 0;
+  if (accurate116 > 0) {
+    const regularAccurate = Math.max(0, accurate116 - finalThird27269);
+    points += regularAccurate * 1 + finalThird27269 * 2;
+  } else {
+    points += finalThird27269 * 2;
+  }
+
+  // Pase greșite: explicit 114, sau fallback totalPasses(80) - accuratePasses(116)
+  const totalPasses80 = counts.get(80) ?? 0;
+  if (counts.has(114)) {
+    points += (counts.get(114) ?? 0) * (SPORTMONKS_ACTION_POINTS[114] ?? -1);
+  } else if (totalPasses80 > 0 && totalPasses80 > accurate116) {
+    points += (totalPasses80 - accurate116) * (SPORTMONKS_ACTION_POINTS[114] ?? -1);
+  }
+
+  // 3. Deduplicare aliasuri Sportmonks v3
+  const tackles = counts.has(27267) ? (counts.get(27267) ?? 0) : (counts.get(78) ?? 0);
+  points += tackles * SCORING_RULES.TACKLE;
+
+  const interceptions = counts.has(100) ? (counts.get(100) ?? 0) : (counts.get(66) ?? 0);
+  points += interceptions * SCORING_RULES.INTERCEPTION;
+
+  const longPasses = counts.has(123) ? (counts.get(123) ?? 0) : (counts.get(27264) ?? 0);
+  points += longPasses * SCORING_RULES.LONG_PASS;
+
+  points += (counts.get(97) ?? 0) * SCORING_RULES.SHOT_BLOCKED;
+  points += (counts.get(56) ?? 0) * SCORING_RULES.FOUL_COMMITTED;
+  points += (counts.get(113) ?? 0) * 25;
+
+  // 4. Disciplină: roșu = -50p (fără cumulare cu galben)
+  const redCardCount = counts.get(83) ?? 0;
+  const yellowCardCount = counts.get(84) ?? 0;
   if (redCardCount > 0) {
-    points += -50 * redCardCount;
+    points += SCORING_RULES.RED_CARD * redCardCount;
   } else if (yellowCardCount > 0) {
-    points += -15 * yellowCardCount;
+    points += SCORING_RULES.YELLOW_CARD * yellowCardCount;
   }
 
-  // Dacă API-ul Sportmonks nu transmite direct type_id 114 (inaccurate passes),
-  // calculăm diferența: total pase (type_id 80) - pase reușite (type_id 116)
-  if (!hasExplicitPassError && totalPasses > 0 && totalPasses > accuratePasses) {
-    const inaccuratePasses = totalPasses - accuratePasses;
-    const passErrorPts = SPORTMONKS_ACTION_POINTS[114] ?? -1;
-    points += passErrorPts * inaccuratePasses;
+  // 5. Autogol (-25p)
+  points += (counts.get(SPORTMONKS_OWN_GOAL_TYPE_ID) ?? 0) * SCORING_RULES.OWN_GOAL;
+
+  // 6. Restul acțiunilor individuale unice
+  for (const [typeId, count] of counts.entries()) {
+    if (SPECIAL_HANDLED_SPORTMONKS_TYPES.has(typeId)) continue;
+    const pts = SPORTMONKS_ACTION_POINTS[typeId] || 0;
+    if (pts !== 0 && count !== 0) {
+      points += pts * count;
+    }
   }
 
   return points;

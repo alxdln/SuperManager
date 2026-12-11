@@ -5871,6 +5871,301 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
         false
       );
     });
+
+    it('LIVE !isFT fara type_id 119: titularul cu gol primeste puncte live, rezerva neintrata ramane 0', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const tag = `live119_${Date.now()}`;
+      const admEmail = `${tag}_adm@supermanager.ro`;
+      const admCred = await createUserWithEmailAndPassword(clientAuth, admEmail, 'Parola123!');
+      await grantAdminRole(admCred.user.uid, admEmail);
+      await signInWithEmailAndPassword(clientAuth, admEmail, 'Parola123!');
+
+      const refreshFn = httpsCallable<any, any>(clientFunctions, 'refreshLiveMatches');
+      const liveFixId = 880001;
+      const starterSmId = 880101;
+      const benchSmId = 880102;
+
+      const res = await refreshFn({
+        source: 'emulator_live_minutes_test',
+        mockMatches: [
+          {
+            id: liveFixId,
+            league_id: 474,
+            minute: 34,
+            state: { state: 'INPLAY_1ST_HALF', short_name: '1ST' },
+            participants: [
+              { id: 501, name: 'FCSB', meta: { location: 'home' } },
+              { id: 502, name: 'CFR 1907 Cluj', meta: { location: 'away' } },
+            ],
+            scores: [
+              { description: 'CURRENT', score: { participant: 'home', goals: 1 } },
+              { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+            ],
+            lineups: [
+              {
+                player_id: starterSmId,
+                team_id: 501,
+                type_id: 11, // Titular, FARA 119
+                position: 'FWD',
+                details: [{ type_id: 52, value: 1 }], // Gol (+50p)
+              },
+              {
+                player_id: benchSmId,
+                team_id: 501,
+                type_id: 12, // Rezerva neintrata, FARA 119 si fara details
+                position: 'MID',
+                details: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      assert.equal(res.data.success, true);
+      // Titular live: +50 (gol) + 5 (titular) + 5 (gol echipa) = 60p (NU 0p!)
+      assert.equal(res.data.scores[String(starterSmId)], 60);
+      assert.equal(res.data.scores[String(benchSmId)], 0);
+
+      const statsSnap = await adminDb.collection('fixture_player_stats').doc(String(liveFixId)).get();
+      assert.equal(statsSnap.exists, true);
+      assert.equal(statsSnap.data()?.isFT, false);
+      assert.equal(statsSnap.data()?.liveScores?.[String(starterSmId)], 60);
+      assert.equal(statsSnap.data()?.players?.[String(starterSmId)]?.minutes, 34);
+      assert.equal(statsSnap.data()?.players?.[String(benchSmId)]?.minutes, 0);
+    });
+
+    it('AUTO-FINALIZE la 5 min dupa FT + Autogol (-25p) + Capitan 1x in player_scores vs 2x in clasament', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const liveScoringMod: any = await import(new URL('../../functions/lib/liveScoring.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+      const runAutoFinalizeEligibleMatches = liveScoringMod.runAutoFinalizeEligibleMatches;
+
+      const tag = `autofin_${Date.now()}`;
+      const gw = 21;
+      const fixNumId = 995501;
+      const fixKey = `fix_${fixNumId}`;
+      const captainPlayerId = `${tag}_cap_fwd`;
+      const ownGoalPlayerId = `${tag}_og_def`;
+      const capSmId = 995101;
+      const ogSmId = 995102;
+      const mgrUid = `${tag}_mgr`;
+      const lgId = `${tag}_league`;
+
+      await adminDb.collection('app_settings').doc('season').set({ currentGameweek: gw }, { merge: true });
+      await adminDb.collection('all_players').doc(captainPlayerId).set({
+        id: captainPlayerId,
+        name: 'Capitan Gol',
+        clubId: 'fcsb',
+        position: 'FWD',
+        sportmonksId: capSmId,
+        pointsTotal: 0,
+        pointsMatchday: 0,
+        marketValue: 1_500_000,
+      });
+      await adminDb.collection('all_players').doc(ownGoalPlayerId).set({
+        id: ownGoalPlayerId,
+        name: 'Fundas Autogol',
+        clubId: 'rapid',
+        position: 'DEF',
+        sportmonksId: ogSmId,
+        pointsTotal: 0,
+        pointsMatchday: 0,
+        marketValue: 1_000_000,
+      });
+
+      await adminDb.collection('users').doc(mgrUid).set({
+        id: mgrUid,
+        name: 'AutoFin Manager',
+        teamName: 'AutoFin FC',
+        budget: 5_000_000,
+        leagueId: lgId,
+        leagueStatus: 'active',
+      });
+      await adminDb.collection('league_members').doc(`${lgId}_${mgrUid}`).set({
+        leagueId: lgId,
+        userId: mgrUid,
+        userName: 'AutoFin Manager',
+        teamName: 'AutoFin FC',
+        totalPoints: 0,
+        matchdayPoints: 0,
+        matchdayGameweek: gw,
+      });
+      await adminDb.collection('squads').doc(mgrUid).set({
+        userId: mgrUid,
+        leagueId: lgId,
+        formation: '4-4-2',
+        startingSlots: {
+          ls: captainPlayerId,
+          lcb: ownGoalPlayerId,
+        },
+        benchPlayerIds: [],
+        captainPlayerId,
+        squadValue: 2_500_000,
+      });
+      await adminDb
+        .collection('gameweek_lineups')
+        .doc(`gw_${gw}`)
+        .collection('lineups')
+        .doc(mgrUid)
+        .set({
+          userId: mgrUid,
+          leagueId: lgId,
+          formation: '4-4-2',
+          startingSlots: {
+            ls: captainPlayerId,
+            lcb: ownGoalPlayerId,
+          },
+          captainPlayerId,
+        });
+
+      await adminDb.collection('live_matches').doc('superliga_overview').set({
+        currentRound: gw,
+        fixtures: [
+          {
+            id: fixKey,
+            round: gw,
+            homeClubId: 'fcsb',
+            awayClubId: 'rapid',
+            homeScore: 1,
+            awayScore: 1,
+            isFinished: true,
+            stateShort: 'FT',
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      });
+
+      const mockFixtureFT = {
+        id: fixNumId,
+        league_id: 474,
+        round: { name: String(gw) },
+        state: { state: 'FT', short_name: 'FT', developer_name: 'FT' },
+        participants: [
+          { id: 501, name: 'FCSB', meta: { location: 'home' } },
+          { id: 502, name: 'FC Rapid 1923', meta: { location: 'away' } },
+        ],
+        scores: [
+          { description: 'CURRENT', score: { participant: 'home', goals: 1 } },
+          { description: 'CURRENT', score: { participant: 'away', goals: 1 } },
+        ],
+        events: [
+          {
+            id: 77001,
+            type_id: 15, // Autogol oficial Sportmonks
+            minute: 62,
+            player_id: ogSmId,
+            participant_id: 502,
+          },
+        ],
+        lineups: [
+          {
+            player_id: capSmId,
+            team_id: 501,
+            type_id: 11,
+            position: 'FWD',
+            details: [
+              { type_id: 119, value: 90 },
+              { type_id: 52, value: 1 }, // Gol (+50p)
+            ],
+          },
+          {
+            player_id: ogSmId,
+            team_id: 502,
+            type_id: 11,
+            position: 'DEF',
+            details: [{ type_id: 119, value: 90 }],
+          },
+        ],
+      };
+
+      const t0 = Date.now();
+      // 1. Prima detectare FT -> seteaza ftDetectedAt si NU finalizeaza inca
+      const r1 = await runAutoFinalizeEligibleMatches({
+        nowMs: t0,
+        mockFixturesById: { [String(fixNumId)]: mockFixtureFT },
+        firestore: adminDb,
+      });
+      assert.equal(r1.detectedCount, 1);
+      assert.equal(r1.finalizedCount, 0);
+      assert.equal((await adminDb.collection('finalized_matches').doc(fixKey).get()).exists, false);
+      const statsAfterT0 = await adminDb.collection('fixture_player_stats').doc(String(fixNumId)).get();
+      assert.equal(statsAfterT0.data()?.ftDetectedAt, new Date(t0).toISOString());
+
+      // 2. La +3 minute -> inca NU finalizeaza
+      const r2 = await runAutoFinalizeEligibleMatches({
+        nowMs: t0 + 3 * 60 * 1000,
+        mockFixturesById: { [String(fixNumId)]: mockFixtureFT },
+        firestore: adminDb,
+      });
+      assert.equal(r2.finalizedCount, 0);
+      assert.equal((await adminDb.collection('finalized_matches').doc(fixKey).get()).exists, false);
+
+      // 3. Dupa >= 5 minute -> auto-finalizeaza atomic cu finalizedBy: 'system_auto_finalize'
+      const r3 = await runAutoFinalizeEligibleMatches({
+        nowMs: t0 + 5 * 60 * 1000 + 1000,
+        mockFixturesById: { [String(fixNumId)]: mockFixtureFT },
+        firestore: adminDb,
+      });
+      assert.equal(r3.finalizedCount, 1);
+
+      const finalizedDoc = await adminDb.collection('finalized_matches').doc(fixKey).get();
+      assert.equal(finalizedDoc.exists, true);
+      assert.equal(finalizedDoc.data()?.status, 'FINALIZED');
+      assert.equal(finalizedDoc.data()?.finalizedBy, 'system_auto_finalize');
+
+      // Capitanul are 1x = 50 (gol) + 5 (titular) + 9 (90') + 5 (egal 1-1) + 5 (1 gol echipa) - 5 (1 gol primit) = 69p
+      const expectedCap1x = 69;
+      // Fundasul cu autogol: -25 (autogol) + 5 (titular) + 9 (90') + 5 (egal 1-1) + 5 (1 gol echipa) - 5 (1 gol primit) = -6p
+      const expectedOgPts = -6;
+
+      const capDoc = await adminDb.collection('all_players').doc(captainPlayerId).get();
+      const ogDoc = await adminDb.collection('all_players').doc(ownGoalPlayerId).get();
+      assert.equal(capDoc.data()?.pointsMatchday, expectedCap1x);
+      assert.equal(ogDoc.data()?.pointsMatchday, expectedOgPts);
+
+      const gwCapScore = await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('player_scores')
+        .doc(captainPlayerId)
+        .get();
+      assert.equal(gwCapScore.data()?.points, expectedCap1x);
+
+      // In clasament / league_members: capitanul e x2 -> 69 * 2 + (-6) = 132p
+      const expectedManagerTotal = expectedCap1x * 2 + expectedOgPts;
+      const memberDoc = await adminDb.collection('league_members').doc(`${lgId}_${mgrUid}`).get();
+      assert.equal(memberDoc.data()?.matchdayPoints, expectedManagerTotal);
+      assert.equal(memberDoc.data()?.totalPoints, expectedManagerTotal);
+
+      const gwMgrScore = await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(mgrUid)
+        .get();
+      assert.equal(gwMgrScore.data()?.pointsMatchday, expectedManagerTotal);
+
+      // 4. Re-rularea cron-ului este idempotenta
+      const r4 = await runAutoFinalizeEligibleMatches({
+        nowMs: t0 + 10 * 60 * 1000,
+        mockFixturesById: { [String(fixNumId)]: mockFixtureFT },
+        firestore: adminDb,
+      });
+      assert.equal(r4.finalizedCount, 0);
+      assert.equal(r4.alreadyFinalizedCount >= 1, true);
+      assert.equal(
+        (await adminDb.collection('league_members').doc(`${lgId}_${mgrUid}`).get()).data()?.totalPoints,
+        expectedManagerTotal
+      );
+    });
   });
 });
 

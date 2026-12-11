@@ -6,6 +6,7 @@ const NON_LIVE_MATCH_STATES = new Set([
   'ENDED',
   'AET',
   'FT_PEN',
+  'FTP',
   'FINISHED',
   'NS',
   'TBA',
@@ -120,6 +121,7 @@ export interface ResolvePlayerMatchdayPointsParams {
   fixture?: Pick<Fixture, 'id' | 'round' | 'homeClubId' | 'awayClubId' | 'isLive' | 'isFinished'> | null;
   currentSeasonGameweek?: number | null;
   sportmonksScores?: ReadonlyMap<number, number> | null;
+  provisionalFinishedScores?: ReadonlyMap<number, number> | null;
   sportmonksActiveMatches?: readonly any[] | null;
 }
 
@@ -133,6 +135,7 @@ export function resolvePlayerCurrentMatchdayPoints({
   fixture,
   currentSeasonGameweek,
   sportmonksScores,
+  provisionalFinishedScores,
   sportmonksActiveMatches,
 }: ResolvePlayerMatchdayPointsParams): number {
   const smId = resolvePlayerSportmonksId(player);
@@ -156,7 +159,7 @@ export function resolvePlayerCurrentMatchdayPoints({
     return 0;
   }
 
-  // Cazul C: Meci terminat în etapa curentă
+  // Cazul C: Meci terminat în etapa curentă (1. rezultat oficial -> 2. scor provizoriu fixture_player_stats -> 3. fallback 0)
   if (fixture?.isFinished) {
     const targetGw =
       typeof currentSeasonGameweek === 'number' && currentSeasonGameweek > 0
@@ -171,6 +174,10 @@ export function resolvePlayerCurrentMatchdayPoints({
       player.lastMatchDetails.gameweek === targetGw
     ) {
       return Number(player.lastMatchDetails.points) || 0;
+    }
+
+    if (smId && provisionalFinishedScores && provisionalFinishedScores.has(smId)) {
+      return Number(provisionalFinishedScores.get(smId)) || 0;
     }
 
     if (smId && sportmonksScores && sportmonksScores.has(smId)) {

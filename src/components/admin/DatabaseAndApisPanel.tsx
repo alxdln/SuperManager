@@ -257,7 +257,7 @@ export const DatabaseAndApisPanel: React.FC = () => {
 
     for (const m of sportmonksActiveMatches || []) {
       const statusName = String(m.state?.state || m.state?.short_name || m.status || '').toUpperCase();
-      if (!['FT', 'ENDED', 'AET', 'FINISHED'].includes(statusName)) continue;
+      if (!['FT', 'ENDED', 'AET', 'FT_PEN', 'FTP', 'FINISHED'].includes(statusName)) continue;
 
       const fId = String(m.id);
       if (finalizedSet.has(fId) || finalizedSet.has(`fix_${fId}`)) continue;

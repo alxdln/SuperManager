@@ -5,169 +5,28 @@ import * as logger from 'firebase-functions/logger';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { ensureLineupSnapshot, positiveInt } from './lineup.js';
 import { getOwnedSquadIds, ownedPlayersCollection } from './ownership.js';
+import {
+  SPORTMONKS_OWN_GOAL_TYPE_ID,
+  SCORING_RULES,
+  SPORTMONKS_ACTION_POINTS,
+  extractDetailValue,
+  calculateLivePointsFromSportmonksServer,
+  type ScoringPlayerPosition,
+} from './sportmonksScoring.js';
+
+export {
+  SPORTMONKS_OWN_GOAL_TYPE_ID,
+  SCORING_RULES,
+  SPORTMONKS_ACTION_POINTS,
+  extractDetailValue,
+  calculateLivePointsFromSportmonksServer,
+};
 
 const REGION = 'europe-west1';
 export const SPORTMONKS_API_TOKEN = defineSecret('SPORTMONKS_API_TOKEN');
 export const SUPERLIGA_ROMANIA_LEAGUE_ID = 474;
 
-type PlayerPosition = 'GK' | 'DEF' | 'MID' | 'FWD';
-
-export const SCORING_RULES = {
-  PASS_FORWARD: 1,
-  KEY_PASS: 5,
-  LONG_PASS: 3,
-  ASSIST: 25,
-  CROSS_SUCCESSFUL: 3,
-  SHOT_ON_TARGET: 10,
-  GOAL: 50,
-  DRIBBLE_SUCCESS: 5,
-  DISPOSSESSED: -3,
-  PASS_ERROR: -1,
-  SHOT_MISSED: -3,
-  BIG_CHANCE_MISSED: -25,
-  PENALTY_WON: 25,
-  PENALTY_MISSED: -30,
-  TACKLE: 3,
-  CLEARANCE: 3,
-  SHOT_BLOCKED: 3,
-  DUEL_WON: 3,
-  DUEL_LOST: -3,
-  INTERCEPTION: 3,
-  AERIAL_WON: 3,
-  AERIAL_LOST: -1,
-  GOAL_LINE_CLEARANCE: 25,
-  DRIBBLED_PAST: -3,
-  ERROR_LEAD_TO_GOAL: -25,
-  FOUL_COMMITTED: -3,
-  FOUL_DRAWN: 1,
-  PENALTY_CONCEDED: -25,
-  YELLOW_CARD: -15,
-  RED_CARD: -50,
-  SAVE: 5,
-  SAVE_IN_BOX: 10,
-  PUNCH: 3,
-  KEEPER_SWEEPER: 5,
-  HIGH_CLAIM: 3,
-  CLEAN_SHEET_GK: 30,
-  CLEAN_SHEET_DEF: 15,
-  MATCH_WON: 15,
-  MATCH_LOST: -15,
-  MATCH_DRAW: 5,
-  STARTER: 5,
-  SUBSTITUTE_IN: 3,
-  POINTS_PER_10_MIN: 1,
-  TEAM_GOAL_SCORED: 5,
-  TEAM_GOAL_CONCEDED: -5,
-};
-
-export const SPORTMONKS_ACTION_POINTS: Record<number, number> = {
-  52: 50,
-  79: 25,
-  86: 10,
-  41: -3,
-  581: -25,
-  117: 5,
-  99: 3,
-  109: 5,
-  123: 3,
-  85: 25,
-  91: -30,
-  116: 1,
-  114: -1,
-  94: -3,
-  100: 3,
-  101: 3,
-  27267: 3,
-  78: 3,
-  106: 3,
-  107: 3,
-  1491: -3,
-  27266: -1,
-  110: -3,
-  58: 3,
-  102: 3,
-  56: -3,
-  89: -3,
-  96: 1,
-  84: -15,
-  83: -50,
-  82: -25,
-  57: 5,
-  104: 10,
-  103: 3,
-  76: 5,
-  584: 3,
-  126: 25,
-  113: 25,
-  582: 25,
-  571: -25,
-  27264: 3,
-  62: 3,
-  66: 3,
-  97: 3,
-  27269: 1,
-  583: 3,
-};
-
-function extractDetailValue(item: any): number {
-  if (!item) return 0;
-  if (typeof item.data?.value === 'number') return item.data.value;
-  if (typeof item.value === 'number') return item.value;
-  if (typeof item.data?.value?.total === 'number') return item.data.value.total;
-  if (typeof item.value?.total === 'number') return item.value.total;
-  return 0;
-}
-
-export function calculateLivePointsFromSportmonksServer(
-  details: Array<{ type_id: number; data?: { value?: any }; value?: any }>
-): number {
-  if (!Array.isArray(details)) return 0;
-  let points = 0;
-  let hasExplicitPassError = false;
-  let totalPasses = 0;
-  let accuratePasses = 0;
-  let yellowCardCount = 0;
-  let redCardCount = 0;
-
-  for (const item of details) {
-    if (item.type_id === 119 || item.type_id === 117172) continue;
-    if (item.type_id === 84) {
-      yellowCardCount += extractDetailValue(item);
-      continue;
-    }
-    if (item.type_id === 83) {
-      redCardCount += extractDetailValue(item);
-      continue;
-    }
-    if (item.type_id === 114) {
-      hasExplicitPassError = true;
-    }
-    if (item.type_id === 80) {
-      totalPasses = extractDetailValue(item);
-    }
-    if (item.type_id === 116) {
-      accuratePasses = extractDetailValue(item);
-    }
-
-    const pts = SPORTMONKS_ACTION_POINTS[item.type_id] || 0;
-    const count = extractDetailValue(item);
-    points += pts * count;
-  }
-
-  if (redCardCount > 0) {
-    points += -50 * redCardCount;
-  } else if (yellowCardCount > 0) {
-    points += -15 * yellowCardCount;
-  }
-
-  if (!hasExplicitPassError && totalPasses > 0 && totalPasses > accuratePasses) {
-    const inaccuratePasses = totalPasses - accuratePasses;
-    const passErrorPts = SPORTMONKS_ACTION_POINTS[114] ?? -1;
-    points += passErrorPts * inaccuratePasses;
-  }
-
-  return points;
-}
+type PlayerPosition = ScoringPlayerPosition;
 
 export function calculateContextualPointsServer(params: {
   position?: PlayerPosition;
@@ -365,12 +224,18 @@ function extractRealDetailedStatsServer(
     }
   };
 
+  const hasPrimaryTackle = details.some((d) => Number(d?.type_id) === 27267);
+  const hasPrimaryInterception = details.some((d) => Number(d?.type_id) === 100);
+
   for (const item of details) {
     const val = extractDetailValue(item);
     if (!Number.isFinite(val) || val <= 0) continue;
-    switch (item.type_id) {
+    switch (Number(item.type_id)) {
       case 52:
         add('goals', val);
+        break;
+      case SPORTMONKS_OWN_GOAL_TYPE_ID:
+        add('ownGoals', val);
         break;
       case 79:
         add('assists', val);
@@ -394,12 +259,16 @@ function extractRealDetailedStatsServer(
         add('dribblesCompleted', val);
         break;
       case 27267:
-      case 78:
         add('tacklesWon', val);
         break;
+      case 78:
+        if (!hasPrimaryTackle) add('tacklesWon', val);
+        break;
       case 100:
-      case 66:
         add('interceptions', val);
+        break;
+      case 66:
+        if (!hasPrimaryInterception) add('interceptions', val);
         break;
       case 101:
         add('clearances', val);
@@ -411,7 +280,6 @@ function extractRealDetailedStatsServer(
         add('savesInBox', val);
         break;
       case 56:
-      case 89:
         add('foulsCommitted', val);
         break;
       case 96:
@@ -443,12 +311,31 @@ interface BuiltFixturePlayerStats {
   livePlayerDetails: Record<string, any>;
 }
 
+function isOwnGoalEventServer(ev: any): boolean {
+  const tid = Number(ev?.type_id);
+  if (tid === 15) return true;
+  const code = String(
+    ev?.type?.code || ev?.type_code || ev?.type?.developer_name || ev?.type?.name || ''
+  ).toLowerCase();
+  return code.includes('own') || code.includes('autogol');
+}
+
 function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
   const { homeGoals, awayGoals, isFT, stateStr } = extractMatchGoals(match || {});
   const fixtureId =
     match?.id !== undefined && match?.id !== null ? String(match.id).trim() : '';
   const homeParticipantId =
     match?.participants?.find((p: any) => p.meta?.location === 'home')?.id ?? match?.homeTeamId;
+
+  const ownGoalsBySmId = new Map<number, number>();
+  const rawEvents = Array.isArray(match?.events) ? match.events : [];
+  for (const ev of rawEvents) {
+    if (!isOwnGoalEventServer(ev)) continue;
+    const pid = Number(ev?.player_id || ev?.sportmonksId);
+    if (Number.isFinite(pid) && pid > 0) {
+      ownGoalsBySmId.set(pid, (ownGoalsBySmId.get(pid) ?? 0) + 1);
+    }
+  }
 
   const players: Record<
     string,
@@ -462,8 +349,15 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
     const smPlayerId = Number(entry.player_id || entry.sportmonksId);
     if (!smPlayerId || isNaN(smPlayerId)) continue;
 
-    const details = Array.isArray(entry.details) ? entry.details : [];
-    const minDetail = details.find((d: any) => d.type_id === 119);
+    const rawDetails = Array.isArray(entry.details)
+      ? entry.details.filter((d: any) => Number(d?.type_id) !== SPORTMONKS_OWN_GOAL_TYPE_ID)
+      : [];
+    const ownGoalsCount = ownGoalsBySmId.get(smPlayerId) ?? 0;
+    const details =
+      ownGoalsCount > 0
+        ? [...rawDetails, { type_id: SPORTMONKS_OWN_GOAL_TYPE_ID, data: { value: ownGoalsCount } }]
+        : rawDetails;
+    const minDetail = details.find((d: any) => Number(d?.type_id) === 119);
 
     let isStarter = false;
     if (typeof entry.isStarter === 'boolean') {
@@ -483,6 +377,18 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       minutesPlayed = Math.max(0, Math.round(extractDetailValue(minDetail)));
     } else if (isStarter && isFT) {
       minutesPlayed = 90;
+    }
+
+    // În timpul unui meci LIVE (!isFT), Sportmonks nu trimite întotdeauna type_id: 119 imediat;
+    // titularii (sau jucătorii cu acțiuni deja înregistrate) primesc minute provizorii >= 1
+    // pentru a nu forța actionPts = 0 și contextual = 0 pe live.
+    if (
+      !isFT &&
+      typeof entry.minutesPlayed !== 'number' &&
+      (!minDetail || minutesPlayed === 0) &&
+      (isStarter === true || details.length > 0)
+    ) {
+      minutesPlayed = Math.max(1, Math.round(Number(match?.minute) || 1));
     }
 
     const isHome =
@@ -543,6 +449,30 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
   };
 }
 
+async function writeFixturePlayerStatsPreservingMeta(
+  db: FirebaseFirestore.Firestore,
+  docId: string,
+  payload: Record<string, any>
+): Promise<void> {
+  const ref = db.collection('fixture_player_stats').doc(docId);
+  const existingSnap = await ref.get();
+  const existingData = existingSnap.exists ? existingSnap.data() || {} : {};
+  const preservedMeta: Record<string, any> = {};
+  if (typeof existingData.ftDetectedAt === 'string') {
+    preservedMeta.ftDetectedAt = existingData.ftDetectedAt;
+  }
+  if (typeof existingData.autoRetryCount === 'number') {
+    preservedMeta.autoRetryCount = existingData.autoRetryCount;
+  }
+  if (typeof existingData.lastAutoError === 'string') {
+    preservedMeta.lastAutoError = existingData.lastAutoError;
+  }
+  if (typeof existingData.lastAutoAttemptAt === 'string') {
+    preservedMeta.lastAutoAttemptAt = existingData.lastAutoAttemptAt;
+  }
+  await ref.set({ ...preservedMeta, ...payload });
+}
+
 async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: string) {
   const db = getFirestore();
   const scores: Record<string, number> = {};
@@ -554,6 +484,7 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
     fixtureId: string;
     isFT: boolean;
     players: Record<string, { minutes: number; isStarter: boolean; details: any[]; teamId: number | string | null }>;
+    liveScores: Record<string, number>;
   }> = [];
 
   for (const match of matches) {
@@ -571,16 +502,18 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
         fixtureId: built.fixtureId,
         isFT: built.isFT,
         players: built.players,
+        liveScores: built.liveScores,
       });
     }
   }
 
   for (const item of fixtureStatsWrites) {
-    await db.collection('fixture_player_stats').doc(item.fixtureId).set({
+    await writeFixturePlayerStatsPreservingMeta(db, item.fixtureId, {
       fixtureId: item.fixtureId,
       isFT: item.isFT,
       updatedAt: nowIso,
       players: item.players,
+      liveScores: item.liveScores,
     });
   }
 
@@ -878,13 +811,16 @@ function normalizeSportmonksFixtureServer(smFix: any, roundNumber: number) {
     })
     .map((ev: any, idx: number) => {
       const tid = Number(ev.type_id);
-      const type =
-        tid === 14 || tid === 15 || tid === 16 || tid === 17
-          ? 'goal'
-          : tid === 20 || tid === 21
-          ? 'red_card'
-          : 'yellow_card';
-      const pointsChange = type === 'goal' ? 50 : type === 'red_card' ? -50 : -15;
+      const isOwnGoal = isOwnGoalEventServer(ev);
+      const type = isOwnGoal
+        ? 'own_goal'
+        : tid === 14 || tid === 16 || tid === 17
+        ? 'goal'
+        : tid === 20 || tid === 21
+        ? 'red_card'
+        : 'yellow_card';
+      const pointsChange =
+        type === 'own_goal' ? -25 : type === 'goal' ? 50 : type === 'red_card' ? -50 : -15;
       const isHomeEv =
         homePart?.id !== undefined && Number(ev.participant_id) === Number(homePart.id);
       return {
@@ -895,7 +831,10 @@ function normalizeSportmonksFixtureServer(smFix: any, roundNumber: number) {
         playerName: ev.player_name || ev.player?.display_name || 'Jucător',
         clubId: isHomeEv ? home.clubId : away.clubId,
         pointsChange,
-        description: ev.addition || ev.type?.name || (type === 'goal' ? 'Gol marcat' : 'Cartonaș'),
+        description:
+          ev.addition ||
+          ev.type?.name ||
+          (type === 'own_goal' ? 'Autogol' : type === 'goal' ? 'Gol marcat' : 'Cartonaș'),
       };
     });
 
@@ -1500,372 +1439,392 @@ async function getDocsInChunks(
   return results;
 }
 
-function isFinalizedOrActiveReservation(existingData: FirebaseFirestore.DocumentData): boolean {
+function isFinalizedOrActiveReservation(
+  existingData: FirebaseFirestore.DocumentData,
+  nowMs: number = Date.now()
+): boolean {
   const existingStatus = existingData?.status;
   if (existingStatus === 'FAILED') {
     return false;
   }
   if (existingStatus === 'FINALIZING' && typeof existingData?.startedAt === 'string') {
     const startedMs = Date.parse(existingData.startedAt);
-    if (Number.isFinite(startedMs) && Date.now() - startedMs > STALE_FINALIZING_MS) {
+    if (Number.isFinite(startedMs) && nowMs - startedMs > STALE_FINALIZING_MS) {
       return false;
     }
   }
   return true;
 }
 
-/**
- * Finalizează oficial un meci (FT) pe server:
- * - Verifică idempotența atomică în finalized_matches/{fixtureId} (inclusiv recuperare din FAILED sau FINALIZING > 10 min)
- * - Obține datele finale Sportmonks (FT) înainte de rezervare (sau playersData validat / fallback fixture_player_stats FT)
- * - Scrie atomic într-un singur batch (<= 500 operații) și resetează matchdayPoints la schimbarea etapei
- */
-export const finalizeMatchdayScores = onCall(
-  { region: REGION, timeoutSeconds: 120, secrets: [SPORTMONKS_API_TOKEN] },
-  async (request) => {
-    const db = getFirestore();
-    const uid = await assertIsAdminUser(
-      db,
-      request.auth?.uid,
-      'Trebuie să fii autentificat pentru a finaliza scorurile meciului.',
-      'Doar administratorii pot finaliza scorurile meciurilor.'
+export interface ExecuteFinalizeMatchdayParams {
+  fixtureId: string | number;
+  gameweek?: number;
+  homeClubId: string;
+  awayClubId: string;
+  homeScore: number;
+  awayScore: number;
+  playersData?: FinalizeMatchPlayerInput[];
+  mockFixture?: Record<string, any>;
+  finalizedBy: string;
+  firestore?: FirebaseFirestore.Firestore;
+}
+
+export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatchdayParams): Promise<{
+  success: boolean;
+  alreadyFinalized: boolean;
+  fixtureId: string;
+  gameweek: number;
+  playersCount: number;
+  finalizedPlayerPoints?: Record<string, number>;
+  scoreCorrected?: { from: [number, number]; to: [number, number] };
+  message: string;
+}> {
+  const db = params.firestore ?? getFirestore();
+  const uid = params.finalizedBy;
+
+  const fixtureKey =
+    params.fixtureId !== undefined && params.fixtureId !== null
+      ? String(params.fixtureId).trim()
+      : '';
+  if (!fixtureKey) {
+    throw new HttpsError('invalid-argument', 'ID-ul meciului (fixtureId) este obligatoriu.');
+  }
+
+  const homeClubId = typeof params.homeClubId === 'string' ? params.homeClubId.trim() : '';
+  const awayClubId = typeof params.awayClubId === 'string' ? params.awayClubId.trim() : '';
+  if (!homeClubId || !awayClubId || homeClubId === awayClubId) {
+    throw new HttpsError(
+      'invalid-argument',
+      'Cluburile homeClubId și awayClubId sunt obligatorii și trebuie să fie diferite.'
     );
+  }
 
-    const data = (request.data || {}) as {
-      fixtureId?: string | number;
-      gameweek?: number;
-      homeClubId?: string;
-      awayClubId?: string;
-      homeScore?: number;
-      awayScore?: number;
-      playersData?: FinalizeMatchPlayerInput[];
-      mockFixture?: Record<string, any>;
+  if (
+    typeof params.homeScore !== 'number' ||
+    !Number.isInteger(params.homeScore) ||
+    params.homeScore < 0 ||
+    typeof params.awayScore !== 'number' ||
+    !Number.isInteger(params.awayScore) ||
+    params.awayScore < 0
+  ) {
+    throw new HttpsError(
+      'invalid-argument',
+      'Scorurile homeScore și awayScore trebuie să fie numere întregi >= 0.'
+    );
+  }
+  const requestedHomeScore = params.homeScore;
+  const requestedAwayScore = params.awayScore;
+
+  const requestedGameweek = positiveInt(params.gameweek);
+  const rawFixtureId = fixtureKey.replace(/^fix_/, '');
+  const altFixtureKey =
+    fixtureKey.startsWith('fix_') ? rawFixtureId : rawFixtureId ? `fix_${rawFixtureId}` : fixtureKey;
+  const finalizedRef = db.collection('finalized_matches').doc(fixtureKey);
+  const altFinalizedRef =
+    altFixtureKey && altFixtureKey !== fixtureKey
+      ? db.collection('finalized_matches').doc(altFixtureKey)
+      : null;
+
+  // Pre-verificare read-only ca un meci deja finalizat să nu declanșeze fetch-uri Sportmonks
+  const preSnap = await finalizedRef.get();
+  if (preSnap.exists && isFinalizedOrActiveReservation(preSnap.data() || {})) {
+    return {
+      success: true,
+      alreadyFinalized: true,
+      fixtureId: fixtureKey,
+      gameweek: requestedGameweek ?? positiveInt(preSnap.data()?.gameweek) ?? 0,
+      playersCount: Number(preSnap.data()?.playersFinalizedCount || 0),
+      message: `Meciul #${fixtureKey} este deja marcat ca finalizat în baza de date.`,
     };
-
-    if (data.mockFixture !== undefined && data.mockFixture !== null) {
-      await assertIsAdminUser(
-        db,
-        request.auth?.uid,
-        'Trebuie să fii autentificat.',
-        'Doar administratorii pot trimite date mockFixture.'
-      );
-      if (typeof data.mockFixture !== 'object' || Array.isArray(data.mockFixture)) {
-        throw new HttpsError('invalid-argument', 'Parametrul mockFixture trebuie să fie un obiect valid.');
-      }
-    }
-
-    const fixtureKey =
-      data.fixtureId !== undefined && data.fixtureId !== null
-        ? String(data.fixtureId).trim()
-        : '';
-    if (!fixtureKey) {
-      throw new HttpsError('invalid-argument', 'ID-ul meciului (fixtureId) este obligatoriu.');
-    }
-
-    const homeClubId = typeof data.homeClubId === 'string' ? data.homeClubId.trim() : '';
-    const awayClubId = typeof data.awayClubId === 'string' ? data.awayClubId.trim() : '';
-    if (!homeClubId || !awayClubId || homeClubId === awayClubId) {
-      throw new HttpsError(
-        'invalid-argument',
-        'Cluburile homeClubId și awayClubId sunt obligatorii și trebuie să fie diferite.'
-      );
-    }
-
-    if (
-      typeof data.homeScore !== 'number' ||
-      !Number.isInteger(data.homeScore) ||
-      data.homeScore < 0 ||
-      typeof data.awayScore !== 'number' ||
-      !Number.isInteger(data.awayScore) ||
-      data.awayScore < 0
-    ) {
-      throw new HttpsError(
-        'invalid-argument',
-        'Scorurile homeScore și awayScore trebuie să fie numere întregi >= 0.'
-      );
-    }
-    const requestedHomeScore = data.homeScore;
-    const requestedAwayScore = data.awayScore;
-
-    const requestedGameweek = positiveInt(data.gameweek);
-    const finalizedRef = db.collection('finalized_matches').doc(fixtureKey);
-
-    // Pre-verificare read-only ca un meci deja finalizat să nu declanșeze fetch-uri Sportmonks
-    const preSnap = await finalizedRef.get();
-    if (preSnap.exists && isFinalizedOrActiveReservation(preSnap.data() || {})) {
+  }
+  if (altFinalizedRef) {
+    const altPreSnap = await altFinalizedRef.get();
+    if (altPreSnap.exists && isFinalizedOrActiveReservation(altPreSnap.data() || {})) {
       return {
         success: true,
         alreadyFinalized: true,
         fixtureId: fixtureKey,
-        gameweek: requestedGameweek ?? positiveInt(preSnap.data()?.gameweek) ?? 0,
-        playersCount: Number(preSnap.data()?.playersFinalizedCount || 0),
+        gameweek: requestedGameweek ?? positiveInt(altPreSnap.data()?.gameweek) ?? 0,
+        playersCount: Number(altPreSnap.data()?.playersFinalizedCount || 0),
         message: `Meciul #${fixtureKey} este deja marcat ca finalizat în baza de date.`,
       };
     }
+  }
 
-    // 1. Obținem și validăm datele de participare + scorul final ÎNAINTE de tranzacția de rezervare
-    const adminPlayersInput = Array.isArray(data.playersData) ? data.playersData : [];
-    const hasAdminPlayersData = adminPlayersInput.length > 0;
-    const adminDataById = new Map<string, FinalizeMatchPlayerInput>();
+  // 1. Obținem și validăm datele de participare + scorul final ÎNAINTE de tranzacția de rezervare
+  const adminPlayersInput = Array.isArray(params.playersData) ? params.playersData : [];
+  const hasAdminPlayersData = adminPlayersInput.length > 0;
+  const adminDataById = new Map<string, FinalizeMatchPlayerInput>();
 
-    let effectiveHomeScore = requestedHomeScore;
-    let effectiveAwayScore = requestedAwayScore;
-    let scoreCorrected: { from: [number, number]; to: [number, number] } | undefined = undefined;
-    let smPlayersMap: Record<string, any> | null = null;
-    let hasSportmonksData = false;
-    let sportmonksGameweek: number | null = null;
+  let effectiveHomeScore = requestedHomeScore;
+  let effectiveAwayScore = requestedAwayScore;
+  let scoreCorrected: { from: [number, number]; to: [number, number] } | undefined = undefined;
+  let smPlayersMap: Record<string, any> | null = null;
+  let hasSportmonksData = false;
+  let sportmonksGameweek: number | null = null;
 
-    const rawFixtureId = fixtureKey.replace(/^fix_/, '');
-    const isNumericFixtureId = /^\d+$/.test(rawFixtureId);
+  const isNumericFixtureId = /^\d+$/.test(rawFixtureId);
 
-    if (hasAdminPlayersData) {
-      for (const entry of adminPlayersInput) {
-        const pId = typeof entry?.id === 'string' ? entry.id.trim() : '';
-        if (!pId) {
-          throw new HttpsError(
-            'invalid-argument',
-            'Fiecare jucător din playersData trebuie să conțină un id valid.'
-          );
-        }
-        if (
-          typeof entry.minutesPlayed !== 'number' ||
-          !Number.isInteger(entry.minutesPlayed) ||
-          entry.minutesPlayed < 0 ||
-          entry.minutesPlayed > 130 ||
-          typeof entry.isStarter !== 'boolean'
-        ) {
-          throw new HttpsError(
-            'invalid-argument',
-            `Date de participare incomplete sau invalide pentru jucătorul ${pId}: minutesPlayed (0-130) și isStarter (boolean) sunt obligatorii.`
-          );
-        }
-        if (
-          entry.actionPoints !== undefined &&
-          (typeof entry.actionPoints !== 'number' || !Number.isFinite(entry.actionPoints))
-        ) {
-          throw new HttpsError(
-            'invalid-argument',
-            `actionPoints invalid pentru jucătorul ${pId}.`
-          );
-        }
-        adminDataById.set(pId, { ...entry, id: pId });
+  if (hasAdminPlayersData) {
+    for (const entry of adminPlayersInput) {
+      const pId = typeof entry?.id === 'string' ? entry.id.trim() : '';
+      if (!pId) {
+        throw new HttpsError(
+          'invalid-argument',
+          'Fiecare jucător din playersData trebuie să conțină un id valid.'
+        );
       }
-    } else {
-      const token = getSportmonksTokenSafe();
-      let smFixture: any | null = null;
-      let sportmonksFetchError: string | null = null;
-
-      if (data.mockFixture) {
-        smFixture = data.mockFixture;
-      } else if (token.length > 0 && isNumericFixtureId) {
-        try {
-          smFixture = await fetchSportmonksFixtureById(token, rawFixtureId);
-        } catch (fetchErr: any) {
-          if (fetchErr instanceof HttpsError) {
-            throw fetchErr;
-          }
-          sportmonksFetchError = fetchErr?.message || 'Eroare la comunicarea cu Sportmonks.';
-          logger.warn('Fetch Sportmonks după fixtureId a eșuat; se verifică fallback local FT.', {
-            fixtureId: fixtureKey,
-            error: sportmonksFetchError,
-          });
-        }
-
-        if (!smFixture && !sportmonksFetchError) {
-          throw new HttpsError(
-            'not-found',
-            `Meciul #${rawFixtureId} nu a fost găsit în Sportmonks.`
-          );
-        }
+      if (
+        typeof entry.minutesPlayed !== 'number' ||
+        !Number.isInteger(entry.minutesPlayed) ||
+        entry.minutesPlayed < 0 ||
+        entry.minutesPlayed > 130 ||
+        typeof entry.isStarter !== 'boolean'
+      ) {
+        throw new HttpsError(
+          'invalid-argument',
+          `Date de participare incomplete sau invalide pentru jucătorul ${pId}: minutesPlayed (0-130) și isStarter (boolean) sunt obligatorii.`
+        );
       }
+      if (
+        entry.actionPoints !== undefined &&
+        (typeof entry.actionPoints !== 'number' || !Number.isFinite(entry.actionPoints))
+      ) {
+        throw new HttpsError(
+          'invalid-argument',
+          `actionPoints invalid pentru jucătorul ${pId}.`
+        );
+      }
+      adminDataById.set(pId, { ...entry, id: pId });
+    }
+  } else {
+    const token = getSportmonksTokenSafe();
+    let smFixture: any | null = null;
+    let sportmonksFetchError: string | null = null;
 
-      if (smFixture) {
-        if (
-          smFixture.league_id !== undefined &&
-          smFixture.league_id !== null &&
-          Number(smFixture.league_id) !== SUPERLIGA_ROMANIA_LEAGUE_ID
-        ) {
-          throw new HttpsError(
-            'invalid-argument',
-            `Meciul #${fixtureKey} nu aparține SuperLigii României (league_id=${smFixture.league_id}).`
-          );
+    if (params.mockFixture) {
+      smFixture = params.mockFixture;
+    } else if (token.length > 0 && isNumericFixtureId) {
+      try {
+        smFixture = await fetchSportmonksFixtureById(token, rawFixtureId);
+      } catch (fetchErr: any) {
+        if (fetchErr instanceof HttpsError) {
+          throw fetchErr;
         }
-
-        const participants = Array.isArray(smFixture.participants) ? smFixture.participants : [];
-        const homePart =
-          participants.find((p: any) => p?.meta?.location === 'home') || participants[0];
-        const awayPart =
-          participants.find((p: any) => p?.meta?.location === 'away') || participants[1];
-
-        if (!homePart || !awayPart) {
-          throw new HttpsError(
-            'invalid-argument',
-            `Datele de club (participants) din Sportmonks lipsesc pentru meciul #${fixtureKey}.`
-          );
-        }
-
-        const smHome = mapSportmonksParticipantServer(homePart).clubId;
-        const smAway = mapSportmonksParticipantServer(awayPart).clubId;
-        const norm = (c: string) => c.trim().replace(/^c_/, '').toLowerCase();
-
-        if (
-          smHome === 'club' ||
-          smAway === 'club' ||
-          norm(smHome) !== norm(homeClubId) ||
-          norm(smAway) !== norm(awayClubId)
-        ) {
-          throw new HttpsError(
-            'invalid-argument',
-            `Cluburile din Sportmonks (${smHome} vs ${smAway}) nu corespund cu cele trimise (${homeClubId} vs ${awayClubId}).`
-          );
-        }
-
-        const built = buildFixturePlayerStats(smFixture);
-        const rawSmRound =
-          smFixture?.round && typeof smFixture.round === 'object'
-            ? smFixture.round.name ?? smFixture.round.round
-            : smFixture?.round;
-        const parsedSmRound =
-          rawSmRound !== undefined && rawSmRound !== null
-            ? parseInt(String(rawSmRound), 10)
-            : NaN;
-        if (Number.isInteger(parsedSmRound) && parsedSmRound > 0) {
-          sportmonksGameweek = parsedSmRound;
-        }
-
-        if (!built.isFT) {
-          throw new HttpsError(
-            'failed-precondition',
-            `Meciul ${fixtureKey} nu s-a terminat încă (stare: ${built.stateStr}).`
-          );
-        }
-
-        if (Object.keys(built.players).length === 0) {
-          throw new HttpsError(
-            'failed-precondition',
-            `Meciul ${fixtureKey} este FT în Sportmonks, dar nu are lineup disponibil. Adminul poate trimite manual playersData.`
-          );
-        }
-
-        if (built.homeGoals !== requestedHomeScore || built.awayGoals !== requestedAwayScore) {
-          scoreCorrected = {
-            from: [requestedHomeScore, requestedAwayScore],
-            to: [built.homeGoals, built.awayGoals],
-          };
-          effectiveHomeScore = built.homeGoals;
-          effectiveAwayScore = built.awayGoals;
-          logger.warn(
-            'Scorul primit diferă de scorul final Sportmonks; se folosește scorul Sportmonks.',
-            {
-              fixtureId: fixtureKey,
-              from: scoreCorrected.from,
-              to: scoreCorrected.to,
-            }
-          );
-        }
-
-        const statsDocId = isNumericFixtureId ? rawFixtureId : fixtureKey;
-        const fetchedAt = new Date().toISOString();
-        await db.collection('fixture_player_stats').doc(statsDocId).set({
-          fixtureId: statsDocId,
-          isFT: true,
-          ...(sportmonksGameweek ? { round: sportmonksGameweek } : {}),
-          source: 'sportmonks_fixture',
-          fetchedAt,
-          updatedAt: fetchedAt,
-          players: built.players,
+        sportmonksFetchError = fetchErr?.message || 'Eroare la comunicarea cu Sportmonks.';
+        logger.warn('Fetch Sportmonks după fixtureId a eșuat; se verifică fallback local FT.', {
+          fixtureId: fixtureKey,
+          error: sportmonksFetchError,
         });
-
-        smPlayersMap = built.players;
-        hasSportmonksData = true;
       }
 
-      if (!hasSportmonksData) {
-        let statsSnap = await db.collection('fixture_player_stats').doc(fixtureKey).get();
-        if (!statsSnap.exists && fixtureKey.startsWith('fix_')) {
-          statsSnap = await db
-            .collection('fixture_player_stats')
-            .doc(rawFixtureId)
-            .get();
-        }
-        const statsData = statsSnap.exists ? statsSnap.data() : null;
-        const existingPlayers =
-          statsData?.players && typeof statsData.players === 'object'
-            ? (statsData.players as Record<string, any>)
-            : null;
+      if (!smFixture && !sportmonksFetchError) {
+        throw new HttpsError(
+          'not-found',
+          `Meciul #${rawFixtureId} nu a fost găsit în Sportmonks.`
+        );
+      }
+    }
 
-        if (statsData?.isFT === true && existingPlayers && Object.keys(existingPlayers).length > 0) {
-          smPlayersMap = existingPlayers;
-          hasSportmonksData = true;
-          if (!sportmonksGameweek) {
-            sportmonksGameweek = positiveInt(statsData?.round);
+    if (smFixture) {
+      if (
+        smFixture.league_id !== undefined &&
+        smFixture.league_id !== null &&
+        Number(smFixture.league_id) !== SUPERLIGA_ROMANIA_LEAGUE_ID
+      ) {
+        throw new HttpsError(
+          'invalid-argument',
+          `Meciul #${fixtureKey} nu aparține SuperLigii României (league_id=${smFixture.league_id}).`
+        );
+      }
+
+      const participants = Array.isArray(smFixture.participants) ? smFixture.participants : [];
+      const homePart =
+        participants.find((p: any) => p?.meta?.location === 'home') || participants[0];
+      const awayPart =
+        participants.find((p: any) => p?.meta?.location === 'away') || participants[1];
+
+      if (!homePart || !awayPart) {
+        throw new HttpsError(
+          'invalid-argument',
+          `Datele de club (participants) din Sportmonks lipsesc pentru meciul #${fixtureKey}.`
+        );
+      }
+
+      const smHome = mapSportmonksParticipantServer(homePart).clubId;
+      const smAway = mapSportmonksParticipantServer(awayPart).clubId;
+      const norm = (c: string) => c.trim().replace(/^c_/, '').toLowerCase();
+
+      if (
+        smHome === 'club' ||
+        smAway === 'club' ||
+        norm(smHome) !== norm(homeClubId) ||
+        norm(smAway) !== norm(awayClubId)
+      ) {
+        throw new HttpsError(
+          'invalid-argument',
+          `Cluburile din Sportmonks (${smHome} vs ${smAway}) nu corespund cu cele trimise (${homeClubId} vs ${awayClubId}).`
+        );
+      }
+
+      const built = buildFixturePlayerStats(smFixture);
+      const rawSmRound =
+        smFixture?.round && typeof smFixture.round === 'object'
+          ? smFixture.round.name ?? smFixture.round.round
+          : smFixture?.round;
+      const parsedSmRound =
+        rawSmRound !== undefined && rawSmRound !== null
+          ? parseInt(String(rawSmRound), 10)
+          : NaN;
+      if (Number.isInteger(parsedSmRound) && parsedSmRound > 0) {
+        sportmonksGameweek = parsedSmRound;
+      }
+
+      if (!built.isFT) {
+        throw new HttpsError(
+          'failed-precondition',
+          `Meciul ${fixtureKey} nu s-a terminat încă (stare: ${built.stateStr}).`
+        );
+      }
+
+      if (Object.keys(built.players).length === 0) {
+        throw new HttpsError(
+          'failed-precondition',
+          `Meciul ${fixtureKey} este FT în Sportmonks, dar nu are lineup disponibil. Adminul poate trimite manual playersData.`
+        );
+      }
+
+      if (built.homeGoals !== requestedHomeScore || built.awayGoals !== requestedAwayScore) {
+        scoreCorrected = {
+          from: [requestedHomeScore, requestedAwayScore],
+          to: [built.homeGoals, built.awayGoals],
+        };
+        effectiveHomeScore = built.homeGoals;
+        effectiveAwayScore = built.awayGoals;
+        logger.warn(
+          'Scorul primit diferă de scorul final Sportmonks; se folosește scorul Sportmonks.',
+          {
+            fixtureId: fixtureKey,
+            from: scoreCorrected.from,
+            to: scoreCorrected.to,
           }
-        } else {
-          const reason = sportmonksFetchError
-            ? `Eroare la interogarea Sportmonks (${sportmonksFetchError}) și snapshot-ul local nu este final (isFT=${String(statsData?.isFT ?? false)})`
-            : token.length === 0
-            ? statsSnap.exists
-              ? `Tokenul Sportmonks lipsește și datele salvate pentru meciul ${fixtureKey} nu sunt finale (isFT=false)`
-              : `Tokenul Sportmonks lipsește și nu există date salvate pentru meciul ${fixtureKey}`
-            : `ID-ul meciului (${fixtureKey}) nu este numeric Sportmonks și nu există snapshot final (isFT=true)`;
-          throw new HttpsError(
-            'failed-precondition',
-            `Nu există date finale de participare pentru meciul ${fixtureKey}: ${reason}. Adminul poate trimite manual playersData.`
-          );
-        }
-      }
-    }
-
-    // Rezolvare etapă în ordinea: request (admin) -> runda Sportmonks -> currentGameweek
-    let gameweek: number | null = requestedGameweek ?? sportmonksGameweek ?? null;
-    if (gameweek === null) {
-      const seasonSnap = await db.collection('app_settings').doc('season').get();
-      gameweek = positiveInt(seasonSnap.data()?.currentGameweek);
-    }
-    if (gameweek === null) {
-      throw new HttpsError(
-        'failed-precondition',
-        'Etapa curentă (currentGameweek) nu este configurată în app_settings/season.'
-      );
-    }
-
-    // 2. Rezervare atomică în tranzacție (abia după ce datele finale au fost validate)
-    const reservation = await db.runTransaction(async (tx) => {
-      const existingSnap = await tx.get(finalizedRef);
-      if (existingSnap.exists) {
-        const existingData = existingSnap.data() || {};
-        if (isFinalizedOrActiveReservation(existingData)) {
-          return {
-            alreadyFinalized: true,
-            playersCount: Number(existingData.playersFinalizedCount || 0),
-          };
-        }
+        );
       }
 
-      tx.set(finalizedRef, {
-        fixtureId: fixtureKey,
-        gameweek,
-        homeClubId,
-        awayClubId,
-        homeScore: effectiveHomeScore,
-        awayScore: effectiveAwayScore,
-        status: 'FINALIZING',
-        finalizedBy: uid,
-        startedAt: new Date().toISOString(),
+      const statsDocId = isNumericFixtureId ? rawFixtureId : fixtureKey;
+      const fetchedAt = new Date().toISOString();
+      await writeFixturePlayerStatsPreservingMeta(db, statsDocId, {
+        fixtureId: statsDocId,
+        isFT: true,
+        ...(sportmonksGameweek ? { round: sportmonksGameweek } : {}),
+        source: 'sportmonks_fixture',
+        fetchedAt,
+        updatedAt: fetchedAt,
+        players: built.players,
+        liveScores: built.liveScores,
       });
-      return { alreadyFinalized: false, playersCount: 0 };
-    });
 
-    if (reservation.alreadyFinalized) {
-      return {
-        success: true,
-        alreadyFinalized: true,
-        fixtureId: fixtureKey,
-        gameweek,
-        playersCount: reservation.playersCount,
-        message: `Meciul #${fixtureKey} este deja marcat ca finalizat în baza de date.`,
-      };
+      smPlayersMap = built.players;
+      hasSportmonksData = true;
     }
+
+    if (!hasSportmonksData) {
+      let statsSnap = await db.collection('fixture_player_stats').doc(fixtureKey).get();
+      if (!statsSnap.exists && fixtureKey.startsWith('fix_')) {
+        statsSnap = await db
+          .collection('fixture_player_stats')
+          .doc(rawFixtureId)
+          .get();
+      }
+      const statsData = statsSnap.exists ? statsSnap.data() : null;
+      const existingPlayers =
+        statsData?.players && typeof statsData.players === 'object'
+          ? (statsData.players as Record<string, any>)
+          : null;
+
+      if (statsData?.isFT === true && existingPlayers && Object.keys(existingPlayers).length > 0) {
+        smPlayersMap = existingPlayers;
+        hasSportmonksData = true;
+        if (!sportmonksGameweek) {
+          sportmonksGameweek = positiveInt(statsData?.round);
+        }
+      } else {
+        const reason = sportmonksFetchError
+          ? `Eroare la interogarea Sportmonks (${sportmonksFetchError}) și snapshot-ul local nu este final (isFT=${String(statsData?.isFT ?? false)})`
+          : token.length === 0
+          ? statsSnap.exists
+            ? `Tokenul Sportmonks lipsește și datele salvate pentru meciul ${fixtureKey} nu sunt finale (isFT=false)`
+            : `Tokenul Sportmonks lipsește și nu există date salvate pentru meciul ${fixtureKey}`
+          : `ID-ul meciului (${fixtureKey}) nu este numeric Sportmonks și nu există snapshot final (isFT=true)`;
+        throw new HttpsError(
+          'failed-precondition',
+          `Nu există date finale de participare pentru meciul ${fixtureKey}: ${reason}. Adminul poate trimite manual playersData.`
+        );
+      }
+    }
+  }
+
+  // Rezolvare etapă în ordinea: request (admin) -> runda Sportmonks -> currentGameweek
+  let gameweek: number | null = requestedGameweek ?? sportmonksGameweek ?? null;
+  if (gameweek === null) {
+    const seasonSnap = await db.collection('app_settings').doc('season').get();
+    gameweek = positiveInt(seasonSnap.data()?.currentGameweek);
+  }
+  if (gameweek === null) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Etapa curentă (currentGameweek) nu este configurată în app_settings/season.'
+    );
+  }
+
+  // 2. Rezervare atomică în tranzacție (abia după ce datele finale au fost validate)
+  const reservation = await db.runTransaction(async (tx) => {
+    const existingSnap = await tx.get(finalizedRef);
+    const altSnap = altFinalizedRef ? await tx.get(altFinalizedRef) : null;
+
+    if (existingSnap.exists) {
+      const existingData = existingSnap.data() || {};
+      if (isFinalizedOrActiveReservation(existingData)) {
+        return {
+          alreadyFinalized: true,
+          playersCount: Number(existingData.playersFinalizedCount || 0),
+        };
+      }
+    }
+    if (altSnap && altSnap.exists) {
+      const altData = altSnap.data() || {};
+      if (isFinalizedOrActiveReservation(altData)) {
+        return {
+          alreadyFinalized: true,
+          playersCount: Number(altData.playersFinalizedCount || 0),
+        };
+      }
+    }
+
+    tx.set(finalizedRef, {
+      fixtureId: fixtureKey,
+      gameweek,
+      homeClubId,
+      awayClubId,
+      homeScore: effectiveHomeScore,
+      awayScore: effectiveAwayScore,
+      status: 'FINALIZING',
+      finalizedBy: uid,
+      startedAt: new Date().toISOString(),
+    });
+    return { alreadyFinalized: false, playersCount: 0 };
+  });
+
+  if (reservation.alreadyFinalized) {
+    return {
+      success: true,
+      alreadyFinalized: true,
+      fixtureId: fixtureKey,
+      gameweek,
+      playersCount: reservation.playersCount,
+      message: `Meciul #${fixtureKey} este deja marcat ca finalizat în baza de date.`,
+    };
+  }
 
     try {
       const normHome = homeClubId.replace(/^c_/, '');
@@ -2365,12 +2324,239 @@ export const finalizeMatchdayScores = onCall(
       }
       throw err;
     }
+}
+
+/**
+ * Finalizează oficial un meci (FT) pe server (callable doar pentru admin).
+ */
+export const finalizeMatchdayScores = onCall(
+  { region: REGION, timeoutSeconds: 120, secrets: [SPORTMONKS_API_TOKEN] },
+  async (request) => {
+    const db = getFirestore();
+    const uid = await assertIsAdminUser(
+      db,
+      request.auth?.uid,
+      'Trebuie să fii autentificat pentru a finaliza scorurile meciului.',
+      'Doar administratorii pot finaliza scorurile meciurilor.'
+    );
+
+    const data = (request.data || {}) as {
+      fixtureId?: string | number;
+      gameweek?: number;
+      homeClubId?: string;
+      awayClubId?: string;
+      homeScore?: number;
+      awayScore?: number;
+      playersData?: FinalizeMatchPlayerInput[];
+      mockFixture?: Record<string, any>;
+    };
+
+    if (data.mockFixture !== undefined && data.mockFixture !== null) {
+      await assertIsAdminUser(
+        db,
+        request.auth?.uid,
+        'Trebuie să fii autentificat.',
+        'Doar administratorii pot trimite date mockFixture.'
+      );
+      if (typeof data.mockFixture !== 'object' || Array.isArray(data.mockFixture)) {
+        throw new HttpsError('invalid-argument', 'Parametrul mockFixture trebuie să fie un obiect valid.');
+      }
+    }
+
+    return executeFinalizeMatchdayScores({
+      fixtureId: data.fixtureId ?? '',
+      gameweek: data.gameweek,
+      homeClubId: data.homeClubId ?? '',
+      awayClubId: data.awayClubId ?? '',
+      homeScore: data.homeScore as number,
+      awayScore: data.awayScore as number,
+      playersData: data.playersData,
+      mockFixture: data.mockFixture,
+      finalizedBy: uid,
+      firestore: db,
+    });
   }
 );
 
+const AUTO_FINALIZE_DELAY_MS = 5 * 60 * 1000;
+const AUTO_FINALIZE_MAX_RETRIES = 3;
+
+export async function runAutoFinalizeEligibleMatches(options?: {
+  nowMs?: number;
+  mockFixturesById?: Record<string, any>;
+  firestore?: FirebaseFirestore.Firestore;
+}): Promise<{
+  detectedCount: number;
+  finalizedCount: number;
+  alreadyFinalizedCount: number;
+  retriedOrFailedCount: number;
+}> {
+  const firestore = options?.firestore ?? getFirestore();
+  const nowMs = options?.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const overviewSnap = await firestore.collection('live_matches').doc('superliga_overview').get();
+  if (!overviewSnap.exists) {
+    return {
+      detectedCount: 0,
+      finalizedCount: 0,
+      alreadyFinalizedCount: 0,
+      retriedOrFailedCount: 0,
+    };
+  }
+
+  const overview = overviewSnap.data() || {};
+  const fixtures: any[] = Array.isArray(overview.fixtures) ? overview.fixtures : [];
+  if (fixtures.length === 0) {
+    return {
+      detectedCount: 0,
+      finalizedCount: 0,
+      alreadyFinalizedCount: 0,
+      retriedOrFailedCount: 0,
+    };
+  }
+
+  const overviewRound = positiveInt(overview.currentRound);
+  let detectedCount = 0;
+  let finalizedCount = 0;
+  let alreadyFinalizedCount = 0;
+  let retriedOrFailedCount = 0;
+
+  for (const f of fixtures) {
+    if (!f) continue;
+    const fRound = positiveInt(f.round);
+    if (overviewRound && fRound && fRound !== overviewRound) continue;
+
+    const stateStr = String(f.stateShort || f.status || '').trim().toUpperCase();
+    const isFinished = Boolean(f.isFinished) || FINISHED_SPORTMONKS_STATES.has(stateStr);
+    if (!isFinished) continue;
+
+    const fixtureKey = String(f.id || '').trim();
+    const rawFixtureId = fixtureKey.replace(/^fix_/, '');
+    const homeClubId = String(f.homeClubId || '').trim();
+    const awayClubId = String(f.awayClubId || '').trim();
+    if (!fixtureKey || !rawFixtureId || !homeClubId || !awayClubId) continue;
+
+    // Verificăm ambele chei posibile (`fix_123` și `123`) în finalized_matches
+    const finalizedKeySnap = await firestore.collection('finalized_matches').doc(fixtureKey).get();
+    if (
+      finalizedKeySnap.exists &&
+      isFinalizedOrActiveReservation(finalizedKeySnap.data() || {}, nowMs)
+    ) {
+      alreadyFinalizedCount++;
+      continue;
+    }
+    if (rawFixtureId !== fixtureKey) {
+      const finalizedRawSnap = await firestore
+        .collection('finalized_matches')
+        .doc(rawFixtureId)
+        .get();
+      if (
+        finalizedRawSnap.exists &&
+        isFinalizedOrActiveReservation(finalizedRawSnap.data() || {}, nowMs)
+      ) {
+        alreadyFinalizedCount++;
+        continue;
+      }
+    }
+
+    const statsRef = firestore.collection('fixture_player_stats').doc(rawFixtureId);
+    let statsSnap = await statsRef.get();
+    if (!statsSnap.exists && fixtureKey !== rawFixtureId) {
+      const altStatsSnap = await firestore.collection('fixture_player_stats').doc(fixtureKey).get();
+      if (altStatsSnap.exists) {
+        statsSnap = altStatsSnap;
+      }
+    }
+    const statsData = statsSnap.exists ? statsSnap.data() || {} : {};
+    const ftDetectedAt =
+      typeof statsData.ftDetectedAt === 'string' ? statsData.ftDetectedAt : null;
+    const ftDetectedMs = ftDetectedAt ? Date.parse(ftDetectedAt) : NaN;
+
+    if (!ftDetectedAt || !Number.isFinite(ftDetectedMs)) {
+      await statsRef.set(
+        {
+          fixtureId: rawFixtureId,
+          ftDetectedAt: nowIso,
+          autoRetryCount: 0,
+        },
+        { merge: true }
+      );
+      detectedCount++;
+      logger.info('auto-finalize: FT detectat, se așteaptă 5 minute.', {
+        fixtureId: fixtureKey,
+        ftDetectedAt: nowIso,
+      });
+      continue;
+    }
+
+    const autoRetryCount =
+      typeof statsData.autoRetryCount === 'number' ? statsData.autoRetryCount : 0;
+    if (autoRetryCount >= AUTO_FINALIZE_MAX_RETRIES) {
+      continue;
+    }
+
+    if (nowMs - ftDetectedMs < AUTO_FINALIZE_DELAY_MS) {
+      continue;
+    }
+
+    const mockFixture =
+      options?.mockFixturesById?.[rawFixtureId] ?? options?.mockFixturesById?.[fixtureKey];
+
+    try {
+      const res = await executeFinalizeMatchdayScores({
+        fixtureId: fixtureKey,
+        homeClubId,
+        awayClubId,
+        homeScore: Math.max(0, Math.round(Number(f.homeScore) || 0)),
+        awayScore: Math.max(0, Math.round(Number(f.awayScore) || 0)),
+        ...(fRound ? { gameweek: fRound } : overviewRound ? { gameweek: overviewRound } : {}),
+        ...(mockFixture ? { mockFixture } : {}),
+        finalizedBy: 'system_auto_finalize',
+        firestore,
+      });
+      if (res.alreadyFinalized) {
+        alreadyFinalizedCount++;
+        logger.info('auto-finalize: alreadyFinalized', { fixtureId: fixtureKey });
+      } else {
+        finalizedCount++;
+        logger.info('auto-finalize: auto-finalized', {
+          fixtureId: fixtureKey,
+          gameweek: res.gameweek,
+          playersCount: res.playersCount,
+        });
+      }
+    } catch (err: any) {
+      const nextRetry = autoRetryCount + 1;
+      await statsRef.set(
+        {
+          fixtureId: rawFixtureId,
+          autoRetryCount: nextRetry,
+          lastAutoError: err?.message || String(err),
+          lastAutoAttemptAt: nowIso,
+        },
+        { merge: true }
+      );
+      retriedOrFailedCount++;
+      logger.warn('auto-finalize: retry scheduled', {
+        fixtureId: fixtureKey,
+        retryCount: nextRetry,
+        error: err?.message || String(err),
+      });
+    }
+  }
+
+  return {
+    detectedCount,
+    finalizedCount,
+    alreadyFinalizedCount,
+    retriedOrFailedCount,
+  };
+}
+
 /**
  * Funcție programată (Scheduled Cloud Function Gen 2) care rulează la fiecare 5 minute
- * pentru a sincroniza scorurile live din Sportmonks în Firestore.
+ * pentru a sincroniza scorurile live din Sportmonks și a auto-finaliza meciurile la 5 min după FT.
  */
 export const scheduledLiveScoresSync = onSchedule(
   {
@@ -2386,23 +2572,51 @@ export const scheduledLiveScoresSync = onSchedule(
     }
 
     try {
+      const firestore = getFirestore();
       const liveMatches = await fetchSportmonksInplayMatches(token);
       const result = await processAndSaveLiveMatchesSnapshot(
         liveMatches,
         'sportmonks_scheduled_cron'
       );
+
       try {
-        const firestore = getFirestore();
+        const nowMs = Date.now();
         const overviewSnap = await firestore.collection('live_matches').doc('superliga_overview').get();
-        const lastUpdatedMs = overviewSnap.exists
-          ? Date.parse(String(overviewSnap.data()?.updatedAt || '')) || 0
+        const overviewData = overviewSnap.exists ? overviewSnap.data() || {} : null;
+        const lastUpdatedMs = overviewData
+          ? Date.parse(String(overviewData.updatedAt || '')) || 0
           : 0;
-        if (!overviewSnap.exists || Date.now() - lastUpdatedMs > 15 * 60 * 1000) {
+        const overviewFixtures: any[] = Array.isArray(overviewData?.fixtures)
+          ? overviewData.fixtures
+          : [];
+        const hasRecentUnfinishedMatch = overviewFixtures.some((fix: any) => {
+          if (!fix || fix.isFinished || fix.isPostponed) return false;
+          const kickoffMs = Number(fix.kickoffTimestamp) || 0;
+          return kickoffMs > 0 && kickoffMs <= nowMs && nowMs - kickoffMs <= 4 * 60 * 60 * 1000;
+        });
+
+        if (
+          !overviewSnap.exists ||
+          liveMatches.length > 0 ||
+          hasRecentUnfinishedMatch ||
+          nowMs - lastUpdatedMs > 15 * 60 * 1000
+        ) {
           await fetchAndSaveSuperligaOverview(token);
         }
       } catch (overviewErr: any) {
         logger.warn('Eroare la actualizarea superliga_overview din cron:', overviewErr?.message || overviewErr);
       }
+
+      try {
+        const autoRes = await runAutoFinalizeEligibleMatches({
+          nowMs: Date.now(),
+          firestore,
+        });
+        logger.info('scheduledLiveScoresSync auto-finalize rezultat', autoRes);
+      } catch (autoErr: any) {
+        logger.error('Eroare la runAutoFinalizeEligibleMatches:', autoErr?.message || autoErr);
+      }
+
       logger.info('scheduledLiveScoresSync finalizat cu succes', result);
     } catch (err: any) {
       logger.error('Eroare în scheduledLiveScoresSync:', err);

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SCORING_RULES,
+  SPORTMONKS_OWN_GOAL_TYPE_ID,
   calculateEventPoints,
   calculateContextualPoints,
   calculateLivePointsFromSportmonks,
@@ -9,6 +10,10 @@ import {
   formatFullCurrency,
   calculatePlayerRating,
 } from '../src/utils/scoringEngine.ts';
+import {
+  calculateLivePointsFromSportmonksServer,
+  SPORTMONKS_OWN_GOAL_TYPE_ID as SERVER_OWN_GOAL_TYPE_ID,
+} from '../functions/src/sportmonksScoring.ts';
 import {
   generateRandomStarterSquad,
   resolveStarterFormationAndSlots,
@@ -220,6 +225,99 @@ describe('SuperManager Scoring Engine Tests', () => {
       ];
       const points = calculateLivePointsFromSportmonks(details);
       assert.equal(points, 0);
+    });
+
+    it('should maintain 100% client vs server parity on deduplicated Sportmonks v3 rules & own goals', () => {
+      assert.equal(SPORTMONKS_OWN_GOAL_TYPE_ID, SERVER_OWN_GOAL_TYPE_ID);
+      assert.equal(SCORING_RULES.OWN_GOAL, -25);
+      assert.equal(calculateEventPoints('own_goal'), -25);
+
+      const assertParity = (
+        label: string,
+        details: Array<{ type_id: number; value?: number; data?: { value?: number } }>,
+        expected: number
+      ) => {
+        const clientPts = calculateLivePointsFromSportmonks(details);
+        const serverPts = calculateLivePointsFromSportmonksServer(details);
+        assert.equal(clientPts, expected, `${label} (client=${clientPts}, expected=${expected})`);
+        assert.equal(serverPts, expected, `${label} (server=${serverPts}, expected=${expected})`);
+        assert.equal(clientPts, serverPts, `${label} parity mismatch`);
+      };
+
+      // Parade portar: 57 include si 104 => (3 - 1)*5 + 1*10 = 20p (nu 25p)
+      assertParity(
+        'GK saves deduplication (57 + 104)',
+        [
+          { type_id: 57, value: 3 },
+          { type_id: 104, value: 1 },
+        ],
+        20
+      );
+
+      // Pase: 116=10, 27269=3 => 7*1 + 3*2 = 13p (nu 16p); fara 116 => 3*2 = 6p
+      assertParity(
+        'Passes overlap (116 + 27269)',
+        [
+          { type_id: 116, value: 10 },
+          { type_id: 27269, value: 3 },
+        ],
+        13
+      );
+      assertParity(
+        'Final third passes without 116',
+        [{ type_id: 27269, value: 3 }],
+        6
+      );
+
+      // Aliasuri duplicate
+      assertParity(
+        'Tackles duplicate (27267 overrides 78)',
+        [
+          { type_id: 78, value: 4 },
+          { type_id: 27267, value: 2 },
+        ],
+        6
+      );
+      assertParity('Tackles fallback 78 without 27267', [{ type_id: 78, value: 4 }], 12);
+
+      assertParity(
+        'Interceptions duplicate (100 overrides 66)',
+        [
+          { type_id: 100, value: 2 },
+          { type_id: 66, value: 2 },
+        ],
+        6
+      );
+      assertParity('Interceptions fallback 66 without 100', [{ type_id: 66, value: 2 }], 6);
+
+      assertParity(
+        'Long passes duplicate (123 overrides 27264)',
+        [
+          { type_id: 123, value: 2 },
+          { type_id: 27264, value: 2 },
+        ],
+        6
+      );
+      assertParity('Long passes fallback 27264 without 123', [{ type_id: 27264, value: 2 }], 6);
+
+      // ID-uri eliminate vs ID-uri active pastrate
+      assertParity(
+        'Removed IDs yield 0p',
+        [
+          { type_id: 58, value: 3 },
+          { type_id: 102, value: 2 },
+          { type_id: 89, value: 4 },
+          { type_id: 62, value: 5 },
+          { type_id: 126, value: 1 },
+        ],
+        0
+      );
+      assertParity('Blocked shot 97 active', [{ type_id: 97, value: 1 }], 3);
+      assertParity('Foul 56 active', [{ type_id: 56, value: 1 }], -3);
+      assertParity('Penalty saved 113 active', [{ type_id: 113, value: 1 }], 25);
+
+      // Autogol -25p
+      assertParity('Own goal synthetic detail', [{ type_id: SPORTMONKS_OWN_GOAL_TYPE_ID, value: 1 }], -25);
     });
   });
 

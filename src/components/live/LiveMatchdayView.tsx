@@ -42,7 +42,6 @@ export const LiveMatchdayView: React.FC = () => {
     clubs,
     squad,
     squadPointsMatchday,
-    rawSquadPointsMatchday,
     isOverdraftPenalized,
     demoEvents,
     demoEventsByPlayer,
@@ -147,31 +146,34 @@ export const LiveMatchdayView: React.FC = () => {
     });
   };
 
-  // Calculare punctaj curent pentru un jucător (strict din etapa curentă + multiplicator căpitan)
+  // Calculare punctaj curent pentru un jucător (strict 1x din etapa curentă; x2 intră doar la finalizare în clasament)
   const getPlayerMatchdayPoints = (p: Player): number => {
-    const isCaptain = squad.captainPlayerId === p.id;
-    return getPlayerBaseMatchdayPoints(p) * (isCaptain ? 2 : 1);
+    return getPlayerBaseMatchdayPoints(p);
   };
 
-  // Sortare Titulari descrescător după puncte (cei cu cele mai multe puncte afișați primii)
+  // Sortare Titulari descrescător după puncte (sau alfabetic când soldul e negativ ca să nu dezvăluim ordinea punctelor)
   const sortedStarterPlayers = useMemo(() => {
     return [...starterPlayers].sort((a, b) => {
-      const ptsA = getPlayerMatchdayPoints(a);
-      const ptsB = getPlayerMatchdayPoints(b);
-      if (ptsB !== ptsA) return ptsB - ptsA;
+      if (!isOverdraftPenalized) {
+        const ptsA = getPlayerMatchdayPoints(a);
+        const ptsB = getPlayerMatchdayPoints(b);
+        if (ptsB !== ptsA) return ptsB - ptsA;
+      }
       return a.name.localeCompare(b.name);
     });
-  }, [starterPlayers, sportmonksScores, squad.captainPlayerId, fixtures, effectiveGameweek, sportmonksActiveMatches]);
+  }, [starterPlayers, sportmonksScores, fixtures, effectiveGameweek, sportmonksActiveMatches, isOverdraftPenalized]);
 
-  // Sortare Rezerve descrescător după puncte (cei cu cele mai multe puncte afișați primii)
+  // Sortare Rezerve descrescător după puncte (sau alfabetic când soldul e negativ)
   const sortedBenchPlayers = useMemo(() => {
     return [...benchPlayers].sort((a, b) => {
-      const ptsA = getPlayerMatchdayPoints(a);
-      const ptsB = getPlayerMatchdayPoints(b);
-      if (ptsB !== ptsA) return ptsB - ptsA;
+      if (!isOverdraftPenalized) {
+        const ptsA = getPlayerMatchdayPoints(a);
+        const ptsB = getPlayerMatchdayPoints(b);
+        if (ptsB !== ptsA) return ptsB - ptsA;
+      }
       return a.name.localeCompare(b.name);
     });
-  }, [benchPlayers, sportmonksScores, squad.captainPlayerId, fixtures, effectiveGameweek, sportmonksActiveMatches]);
+  }, [benchPlayers, sportmonksScores, fixtures, effectiveGameweek, sportmonksActiveMatches, isOverdraftPenalized]);
 
   // Render a player card inside the "Jucătorii Tăi" section
   const renderPlayerRow = (player: Player, isStarter: boolean, rankIndex?: number) => {
@@ -187,7 +189,7 @@ export const LiveMatchdayView: React.FC = () => {
     const oppClub = resolveClub(oppClubId);
 
     const currentBasePts = getPlayerBaseMatchdayPoints(player);
-    const ptsEarned = currentBasePts * (isCaptain ? 2 : 1);
+    const ptsEarned = currentBasePts;
     const isFinished = fixture?.isFinished;
     const hidePlayerLivePoints =
       !BETA_FEATURES.unlockLivePlayerDetailsForAll &&
@@ -256,7 +258,9 @@ export const LiveMatchdayView: React.FC = () => {
               </span>
               <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate">{player.name}</span>
               {isCaptain && (
-                <span className="text-[10px] font-bold text-amber-300">👑 (x2)</span>
+                <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.2 rounded-md">
+                  x2 la finalizare în clasament
+                </span>
               )}
             </div>
 
@@ -293,7 +297,17 @@ export const LiveMatchdayView: React.FC = () => {
 
         {/* Right side: Points badge and action prompt */}
         <div className="flex items-center gap-2.5 shrink-0">
-          {hidePlayerLivePoints ? (
+          {isOverdraftPenalized ? (
+            <div className="text-right flex flex-col items-end justify-center">
+              <span className="px-2.5 py-1 rounded-xl bg-slate-800/90 text-amber-300 font-mono text-xs font-bold border border-amber-500/30 inline-flex items-center gap-1.5">
+                <Lock className="w-3 h-3 text-amber-400" />
+                <span>—</span>
+              </span>
+              <span className="text-[9px] text-amber-400/90 font-semibold block mt-0.5">
+                Blocat
+              </span>
+            </div>
+          ) : hidePlayerLivePoints ? (
             <div className="text-right">
               <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 font-mono text-[10px] font-bold border border-slate-700/60 inline-flex items-center gap-1">
                 <Lock className="w-3 h-3 text-amber-400" />
@@ -335,7 +349,7 @@ export const LiveMatchdayView: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-              Jucătorii tăi acumulează acțiuni și puncte în meci în mod normal (total brut: <b className="text-white font-mono">{rawSquadPointsMatchday} pts</b>), însă în clasamentul live și cel general nu se adaugă punctele echipei până când soldul nu revine pe plus înainte de salvarea etapei!
+              Contul tău are sold negativ. Punctele jucătorilor și ale echipei sunt blocate și nu se acordă în clasamentul live sau general până când soldul nu revine pe plus înainte de salvarea etapei!
             </p>
           </div>
         </div>
@@ -491,10 +505,10 @@ export const LiveMatchdayView: React.FC = () => {
             <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
               Puncte LIVE
             </span>
-            <AnimatedScoreBadge score={squadPointsMatchday} prefixPlus={false} suffix="pts" size="lg" />
+            <AnimatedScoreBadge score={isOverdraftPenalized ? 0 : squadPointsMatchday} prefixPlus={false} suffix="pts" size="lg" />
             {isOverdraftPenalized && (
               <span className="text-[10px] font-bold text-amber-400 block mt-1">
-                (0 pts în clasament — sold negativ, brut: {rawSquadPointsMatchday} pts)
+                Blocat · Sold negativ
               </span>
             )}
           </div>
@@ -1141,7 +1155,7 @@ export const LiveMatchdayView: React.FC = () => {
                 Puncte &amp; Acțiuni Live per Jucător
               </h3>
               <p className="text-xs text-slate-300 mt-2 leading-relaxed">
-                În versiunea <b>Gratuit</b>, ai acces la scorul live total al echipei tale (<b>{rawSquadPointsMatchday} pts</b>), iar punctajele fiecărui fotbalist sunt afișate după terminarea meciurilor.
+                În versiunea <b>Gratuit</b>, ai acces la scorul live total al echipei tale (<b>{squadPointsMatchday} pts</b>), iar punctajele fiecărui fotbalist sunt afișate după terminarea meciurilor.
               </p>
               <div className="mt-3 p-3 bg-slate-950/80 rounded-2xl border border-slate-800 text-left text-[11px] space-y-1.5 text-slate-300">
                 <div className="flex items-center gap-2">

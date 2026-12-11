@@ -280,7 +280,7 @@ export const TacticalPitchView: React.FC = () => {
         <div className="flex items-center gap-2">
           <Crown className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            👑 Căpitanul face <b>x2 la punctajul normal</b> după fluierul final.
+            👑 Căpitanul primește <b>x2 la finalizare în clasament</b>.
             {captainPlayer && (
               <span className="ml-1.5 font-bold text-amber-300">
                 (Activ: {captainPlayer.lastName || captainPlayer.name})
@@ -393,11 +393,10 @@ export const TacticalPitchView: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Puncte Live Fotbalist (actualizate automat prin starea reactivă din Sportmonks la 30s) */}
+                  {/* Puncte Live Fotbalist (strict 1x; x2 se aplică exclusiv la finalizare în clasament) */}
                   <div className="mt-0.5 px-2 py-0.5 rounded-md bg-slate-950/90 border border-slate-700/80 shadow flex items-center gap-1">
                     {(() => {
-                      const basePts = getPlayerPoints(player);
-                      const displayPts = basePts * (isCaptain ? 2 : 1);
+                      const displayPts = getPlayerPoints(player);
                       return (
                         <span
                           className={`font-mono text-[11px] font-black tracking-tight ${
@@ -409,8 +408,12 @@ export const TacticalPitchView: React.FC = () => {
                         </span>
                       );
                     })()}
-                    {isCaptain && <span className="text-[8px] font-bold text-amber-300 font-mono">2x</span>}
                   </div>
+                  {isCaptain && (
+                    <span className="mt-0.5 px-1.5 py-[1px] rounded bg-amber-500/15 border border-amber-400/30 text-[7px] font-bold text-amber-300 leading-tight text-center max-w-[96px]">
+                      x2 la finalizare în clasament
+                    </span>
+                  )}
 
                   {/* Schimbă Titular (sub puncte) */}
                   {!isLineupLocked && (

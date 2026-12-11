@@ -467,16 +467,13 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
         const player = playerMap.get(pId);
         if (player) {
           const fixture = findPlayerFixture(fixtures, player.clubId);
-          let playerPts = resolvePlayerCurrentMatchdayPoints({
+          const playerPts = resolvePlayerCurrentMatchdayPoints({
             player,
             fixture,
             currentSeasonGameweek: effectiveGameweek,
             sportmonksScores,
             sportmonksActiveMatches,
           });
-          if (player.id === squad.captainPlayerId) {
-            playerPts *= 2;
-          }
           pts += playerPts;
         }
       }

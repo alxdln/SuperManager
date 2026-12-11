@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import {
   Player,
   Fixture,
@@ -12,7 +12,12 @@ import {
   SuperligaNextMatch,
 } from '../../types/football';
 import { CORVINUL_SPORTMONKS_PLAYER_MAP } from '../../data/superligaAll16ClubsPlayers';
-import { calculateEventPoints } from '../../utils/scoringEngine';
+import {
+  calculateContextualPoints,
+  calculateEventPoints,
+  calculateLivePointsFromSportmonks,
+} from '../../utils/scoringEngine';
+import { resolvePlayerSportmonksId } from '../../utils/livePoints';
 import { DemoCompletedMatchData } from '../../components/live/DemoMatchSaveModal';
 import { STORAGE_KEY } from '../types';
 import {
@@ -78,11 +83,18 @@ export function useLiveDomain({
 
   // Sportmonks live states (pornesc goale — fără punctaje demo preîncărcate)
   const [sportmonksScores, setSportmonksScores] = useState<Map<number, number>>(() => new Map());
+  const [provisionalFtScores, setProvisionalFtScores] = useState<Map<number, number>>(() => new Map());
+  const [provisionalFtPlayerDetails, setProvisionalFtPlayerDetails] = useState<
+    Map<number, { minutes: number; details: any[]; contextual?: any; playerInfo?: any }>
+  >(() => new Map());
   const [sportmonksPlayerDetails, setSportmonksPlayerDetails] = useState<
     Map<number, { minutes: number; details: any[]; contextual?: any; playerInfo?: any }>
   >(new Map());
   const [sportmonksActiveMatches, setSportmonksActiveMatches] = useState<any[]>([]);
   const [isSportmonksPolling, setIsSportmonksPolling] = useState<boolean>(false);
+
+  const playersRef = useRef<Player[]>(players);
+  playersRef.current = players;
 
   // Delayed FT Match Finalization
   const [finalizedMatchIds, setFinalizedMatchIds] = useState<string[]>([]);
@@ -98,15 +110,215 @@ export function useLiveDomain({
     }>
   >([]);
 
+  const initialFinalizedLoadedRef = useRef<boolean>(false);
+  const seenFinalizedIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!isAuthenticated || !auth.currentUser) {
       setFinalizedMatchIds([]);
+      initialFinalizedLoadedRef.current = false;
+      seenFinalizedIdsRef.current = new Set();
       return;
     }
-    MatchFinalizerService.loadFinalizedMatchIds().then((ids) => {
-      setFinalizedMatchIds(ids);
+
+    const unsubscribe = onSnapshot(
+      collection(db, 'finalized_matches'),
+      (snap) => {
+        const ids: string[] = [];
+        const newlyFinalizedClubs = new Set<string>();
+
+        snap.forEach((d) => {
+          const fid = String(d.id);
+          const data = d.data() || {};
+          const status = data.status;
+          if (status === 'FAILED' || status === 'FINALIZING') {
+            return;
+          }
+          if (!ids.includes(fid)) ids.push(fid);
+          if (initialFinalizedLoadedRef.current && !seenFinalizedIdsRef.current.has(fid)) {
+            if (typeof data.homeClubId === 'string' && data.homeClubId) {
+              newlyFinalizedClubs.add(data.homeClubId);
+            }
+            if (typeof data.awayClubId === 'string' && data.awayClubId) {
+              newlyFinalizedClubs.add(data.awayClubId);
+            }
+          }
+        });
+
+        seenFinalizedIdsRef.current = new Set(ids);
+        initialFinalizedLoadedRef.current = true;
+        setFinalizedMatchIds(ids);
+
+        if (newlyFinalizedClubs.size > 0) {
+          const clubList = Array.from(newlyFinalizedClubs).slice(0, 10);
+          getDocs(query(collection(db, 'all_players'), where('clubId', 'in', clubList)))
+            .then((playersSnap) => {
+              if (playersSnap.empty) return;
+              const updatedById = new Map<string, Partial<Player>>();
+              playersSnap.forEach((pDoc) => {
+                updatedById.set(pDoc.id, pDoc.data() as Partial<Player>);
+              });
+              setMasterPlayers((prev) =>
+                prev.map((p) => {
+                  const fresh = updatedById.get(p.id);
+                  if (!fresh) return p;
+                  return {
+                    ...p,
+                    pointsTotal: fresh.pointsTotal ?? p.pointsTotal,
+                    pointsMatchday: fresh.pointsMatchday ?? p.pointsMatchday,
+                    lastMatchDetails: fresh.lastMatchDetails ?? p.lastMatchDetails,
+                    matchHistory: fresh.matchHistory ?? p.matchHistory,
+                  };
+                })
+              );
+            })
+            .catch((err) => {
+              console.warn('[useLiveDomain] Refresh players after finalize note:', err);
+            });
+        }
+      },
+      (err) => {
+        console.warn('[useLiveDomain] onSnapshot finalized_matches note:', err);
+        MatchFinalizerService.loadFinalizedMatchIds().then((ids) => {
+          setFinalizedMatchIds(ids);
+        });
+      }
+    );
+
+    return () => unsubscribe();
+  }, [isAuthenticated, userId, setMasterPlayers]);
+
+  // Între FT și auto-finalizarea la +5 min, păstrăm scorurile provizorii din fixture_player_stats
+  const unfinalizedFinishedFixtures = useMemo(() => {
+    const finalizedSet = new Set(finalizedMatchIds.map((id) => String(id)));
+    return (fixtures || []).filter((f) => {
+      if (!f || !f.isFinished) return false;
+      const fid = String(f.id);
+      const rawId = fid.replace(/^fix_/, '');
+      return !finalizedSet.has(fid) && !finalizedSet.has(rawId);
     });
-  }, [isAuthenticated, userId]);
+  }, [fixtures, finalizedMatchIds]);
+
+  const unfinalizedFinishedKey = useMemo(
+    () => unfinalizedFinishedFixtures.map((f) => `${f.id}:${f.homeScore}-${f.awayScore}`).join('|'),
+    [unfinalizedFinishedFixtures]
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated || !auth.currentUser || unfinalizedFinishedFixtures.length === 0) {
+      setProvisionalFtScores(new Map());
+      setProvisionalFtPlayerDetails(new Map());
+      return;
+    }
+
+    let cancelled = false;
+    const loadProvisionalScores = async () => {
+      const nextScores = new Map<number, number>();
+      const nextDetails = new Map<
+        number,
+        { minutes: number; details: any[]; contextual?: any; playerInfo?: any }
+      >();
+
+      const playerBySmId = new Map<number, Player>();
+      for (const p of playersRef.current) {
+        const smId = resolvePlayerSportmonksId(p);
+        if (smId) playerBySmId.set(smId, p);
+      }
+
+      await Promise.all(
+        unfinalizedFinishedFixtures.map(async (f) => {
+          const fid = String(f.id).trim();
+          const rawId = fid.replace(/^fix_/, '');
+          try {
+            let snap = await getDoc(doc(db, 'fixture_player_stats', rawId));
+            if (!snap.exists() && fid !== rawId) {
+              snap = await getDoc(doc(db, 'fixture_player_stats', fid));
+            }
+            if (!snap.exists()) return;
+            const data = snap.data() || {};
+
+            if (data.liveScores && typeof data.liveScores === 'object') {
+              Object.entries(data.liveScores).forEach(([idStr, pts]) => {
+                const smId = Number(idStr);
+                if (Number.isFinite(smId) && smId > 0) {
+                  nextScores.set(smId, Number(pts) || 0);
+                }
+              });
+            }
+
+            if (data.players && typeof data.players === 'object') {
+              Object.entries(data.players).forEach(([idStr, rawEntry]) => {
+                const smId = Number(idStr);
+                if (!Number.isFinite(smId) || smId <= 0 || !rawEntry || typeof rawEntry !== 'object') {
+                  return;
+                }
+                const entry = rawEntry as {
+                  minutes?: number;
+                  isStarter?: boolean;
+                  details?: any[];
+                  teamId?: number | string | null;
+                };
+                const details = Array.isArray(entry.details) ? entry.details : [];
+                const minutes = typeof entry.minutes === 'number' ? entry.minutes : 0;
+                const isStarter = Boolean(entry.isStarter);
+                const knownPlayer = playerBySmId.get(smId);
+                const isHome = knownPlayer ? knownPlayer.clubId === f.homeClubId : true;
+                const teamGoalsFor = isHome ? Number(f.homeScore) || 0 : Number(f.awayScore) || 0;
+                const teamGoalsAgainst = isHome ? Number(f.awayScore) || 0 : Number(f.homeScore) || 0;
+
+                const contextual = calculateContextualPoints({
+                  position: knownPlayer?.position,
+                  minutesPlayed: minutes,
+                  isStarter,
+                  teamGoalsFor,
+                  teamGoalsAgainst,
+                  isFinished: true,
+                });
+
+                if (!nextScores.has(smId)) {
+                  const actionPts = minutes > 0 ? calculateLivePointsFromSportmonks(details) : 0;
+                  nextScores.set(smId, minutes > 0 ? actionPts + contextual.totalContextualPoints : 0);
+                }
+
+                nextDetails.set(smId, {
+                  minutes,
+                  details,
+                  contextual,
+                  playerInfo: knownPlayer
+                    ? { name: knownPlayer.name, position: knownPlayer.position }
+                    : undefined,
+                });
+              });
+            }
+          } catch (err) {
+            console.warn('[useLiveDomain] Eroare încărcare scoruri provizorii FT:', err);
+          }
+        })
+      );
+
+      if (!cancelled) {
+        setProvisionalFtScores(nextScores);
+        setProvisionalFtPlayerDetails(nextDetails);
+      }
+    };
+
+    loadProvisionalScores();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, userId, unfinalizedFinishedKey]);
+
+  const effectiveSportmonksScores = useMemo(() => {
+    const merged = new Map<number, number>(provisionalFtScores);
+    sportmonksScores.forEach((v, k) => merged.set(k, v));
+    return merged;
+  }, [provisionalFtScores, sportmonksScores]);
+
+  const effectiveSportmonksPlayerDetails = useMemo(() => {
+    const merged = new Map(provisionalFtPlayerDetails);
+    sportmonksPlayerDetails.forEach((v, k) => merged.set(k, v));
+    return merged;
+  }, [provisionalFtPlayerDetails, sportmonksPlayerDetails]);
 
   const [testFixturesEnabled, setTestFixturesEnabled] = useState<boolean>(() => {
     return typeof window !== 'undefined' && localStorage.getItem('supermanager_force_test_fixtures') === 'true';
@@ -250,7 +462,7 @@ export function useLiveDomain({
               smFixture.scores?.find((s: any) => s.description === 'CURRENT')?.score?.participant2 ??
               smFixture.awayScore ?? 0;
             const minute = smFixture.minute || (smFixture.state?.short_name === 'HT' ? 45 : 45);
-            const isFT = ['FT', 'ENDED', 'AET', 'FINISHED'].includes((smFixture.state?.state || smFixture.state?.short_name || smFixture.status || '').toUpperCase());
+            const isFT = ['FT', 'ENDED', 'AET', 'FT_PEN', 'FTP', 'FINISHED'].includes((smFixture.state?.state || smFixture.state?.short_name || smFixture.status || '').toUpperCase());
 
             setFixtures((prev) =>
               prev.map((f) => {
@@ -1090,8 +1302,8 @@ export function useLiveDomain({
     confirmSaveDemoMatch,
     cancelDemoMatch,
     resetMatchdayDataToZero,
-    sportmonksScores,
-    sportmonksPlayerDetails,
+    sportmonksScores: effectiveSportmonksScores,
+    sportmonksPlayerDetails: effectiveSportmonksPlayerDetails,
     sportmonksActiveMatches,
     isSportmonksPolling,
     standings,

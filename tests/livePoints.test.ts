@@ -169,4 +169,49 @@ describe('resolvePlayerCurrentMatchdayPoints', () => {
 
     assert.equal(pts, 64);
   });
+
+  it('păstrează scorul provizoriu din fixture_player_stats când meciul este FT (isFinished: true) și nu e încă finalizat oficial', () => {
+    const finishedFixture: Fixture = {
+      id: 'fix_19999004',
+      round: 19,
+      homeClubId: 'corvinul',
+      awayClubId: 'cfr',
+      homeScore: 2,
+      awayScore: 1,
+      minute: 90,
+      isLive: false,
+      isFinished: true,
+      scheduledTime: 'FT',
+      stadium: 'Arena',
+      events: [],
+    };
+
+    const provisionalScores = new Map<number, number>([[37580629, 88]]);
+
+    const pts = resolvePlayerCurrentMatchdayPoints({
+      player: {
+        id: 'sl_p_corvinul_eyeboah_11b3',
+        clubId: 'corvinul',
+        sportmonksId: 37580629,
+        pointsMatchday: 12,
+        lastMatchDetails: {
+          fixtureId: '19729649',
+          gameweek: 18, // etapa anterioara, NU etapa 19
+          opponentClubId: 'fcsb',
+          points: 12,
+          minutesPlayed: 90,
+          contextualPoints: { cleanSheet: 0, starter: 5, minutes: 9, result: 15 },
+          breakdownPoints: {},
+          finalizedAt: '2026-12-06T20:00:00.000Z',
+        },
+      },
+      fixture: finishedFixture,
+      currentSeasonGameweek: 19,
+      sportmonksScores: new Map<number, number>(),
+      provisionalFinishedScores: provisionalScores,
+      sportmonksActiveMatches: [],
+    });
+
+    assert.equal(pts, 88);
+  });
 });

@@ -266,6 +266,7 @@ export type MatchEventType =
   | 'cross_successful'
   | 'shot_on_target'
   | 'goal'
+  | 'own_goal'
   | 'shot_missed'
   | 'big_chance_missed'
   | 'dribble_success'
