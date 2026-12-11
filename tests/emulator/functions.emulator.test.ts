@@ -5890,6 +5890,50 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       const starterSmId = 880101;
       const benchSmId = 880102;
 
+      const preMatchRes = await refreshFn({
+        source: 'emulator_prematch_ns_test',
+        mockMatches: [
+          {
+            id: liveFixId,
+            league_id: 474,
+            minute: 0,
+            state: { developer_name: 'NS', state: 'NS', short_name: 'NS' },
+            participants: [
+              { id: 501, name: 'FCSB', meta: { location: 'home' } },
+              { id: 502, name: 'CFR 1907 Cluj', meta: { location: 'away' } },
+            ],
+            scores: [
+              { description: 'CURRENT', score: { participant: 'home', goals: 0 } },
+              { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+            ],
+            lineups: [
+              {
+                player_id: starterSmId,
+                team_id: 501,
+                type_id: 11, // Titular confirmat înainte de start
+                position: 'FWD',
+                details: [],
+              },
+              {
+                player_id: benchSmId,
+                team_id: 501,
+                type_id: 12,
+                position: 'MID',
+                details: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      assert.equal(preMatchRes.data.success, true);
+      assert.equal(preMatchRes.data.scores[String(starterSmId)], 0);
+      assert.equal(preMatchRes.data.scores[String(benchSmId)], 0);
+
+      const preMatchSnap = await adminDb.collection('fixture_player_stats').doc(String(liveFixId)).get();
+      assert.equal(preMatchSnap.exists, true);
+      assert.equal(preMatchSnap.data()?.players?.[String(starterSmId)]?.minutes, 0);
+
       const res = await refreshFn({
         source: 'emulator_live_minutes_test',
         mockMatches: [
@@ -5937,6 +5981,138 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(statsSnap.data()?.liveScores?.[String(starterSmId)], 60);
       assert.equal(statsSnap.data()?.players?.[String(starterSmId)]?.minutes, 34);
       assert.equal(statsSnap.data()?.players?.[String(benchSmId)]?.minutes, 0);
+    });
+
+    it('extractSportmonksLiveMinute foloseste periods (ticking/minutes) si elimina fallback-ul 45', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const liveScoringMod: any = await import(new URL('../../functions/lib/liveScoring.js', import.meta.url).href);
+      const extractSportmonksLiveMinute = liveScoringMod.extractSportmonksLiveMinute;
+      const adminDb = indexMod.adminDb;
+
+      // 1. Sportmonks v3 periods cu ticking: true -> minutul real (7), NU 45
+      assert.equal(
+        extractSportmonksLiveMinute(
+          {
+            state: { developer_name: 'INPLAY_1ST_HALF', short_name: '1ST' },
+            periods: [{ ticking: true, minutes: 7 }],
+          },
+          true,
+          false
+        ),
+        7
+      );
+
+      // 2. Pauză HT -> 45 (cu sau fără periods)
+      assert.equal(
+        extractSportmonksLiveMinute(
+          {
+            state: { short_name: 'HT' },
+            periods: [{ ticking: false, minutes: 47 }],
+          },
+          true,
+          false
+        ),
+        45
+      );
+      assert.equal(
+        extractSportmonksLiveMinute({ state: { developer_name: 'HT' } }, true, false),
+        45
+      );
+
+      // 3. Fallback din kickoffTimestamp când lipsesc periods și smFix.minute
+      const nowMs = Date.UTC(2026, 11, 11, 18, 25, 0);
+      assert.equal(
+        extractSportmonksLiveMinute(
+          { state: { developer_name: 'INPLAY_1ST_HALF' } },
+          true,
+          false,
+          nowMs - 12 * 60_000,
+          nowMs
+        ),
+        13
+      );
+      assert.equal(
+        extractSportmonksLiveMinute(
+          { state: { developer_name: 'INPLAY_2ND_HALF' } },
+          true,
+          false,
+          nowMs - 70 * 60_000,
+          nowMs
+        ),
+        56
+      );
+
+      // 4. Fără periods / minute / kickoffTimestamp și fără HT -> 0 (niciodată 45)
+      assert.equal(
+        extractSportmonksLiveMinute({ state: { developer_name: 'INPLAY_1ST_HALF' } }, true, false),
+        0
+      );
+
+      // 5. refreshLiveMatches atașează minutul rezolvat din periods pe live_matches/current.matches
+      const tag = `periods_${Date.now()}`;
+      const admEmail = `${tag}_adm@supermanager.ro`;
+      const admCred = await createUserWithEmailAndPassword(clientAuth, admEmail, 'Parola123!');
+      await grantAdminRole(admCred.user.uid, admEmail);
+      await signInWithEmailAndPassword(clientAuth, admEmail, 'Parola123!');
+
+      const refreshFn = httpsCallable<any, any>(clientFunctions, 'refreshLiveMatches');
+      const fixId = 880777;
+      const smPlayerId = 887701;
+
+      const res = await refreshFn({
+        source: 'emulator_periods_minute_test',
+        mockMatches: [
+          {
+            id: fixId,
+            league_id: 474,
+            state: { developer_name: 'INPLAY_1ST_HALF', short_name: '1ST' },
+            periods: [{ ticking: true, minutes: 7 }],
+            participants: [
+              { id: 501, name: 'FCSB', meta: { location: 'home' } },
+              { id: 502, name: 'CFR 1907 Cluj', meta: { location: 'away' } },
+            ],
+            scores: [
+              { description: 'CURRENT', score: { participant: 'home', goals: 0 } },
+              { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+            ],
+            lineups: [
+              {
+                player_id: smPlayerId,
+                team_id: 501,
+                type_id: 11,
+                position: 'MID',
+                details: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      assert.equal(res.data.success, true);
+      const liveCurrentSnap = await adminDb.collection('live_matches').doc('current').get();
+      assert.equal(liveCurrentSnap.exists, true);
+      assert.equal(liveCurrentSnap.data()?.matches?.[0]?.minute, 7);
+
+      const fixStatsSnap = await adminDb.collection('fixture_player_stats').doc(String(fixId)).get();
+      assert.equal(fixStatsSnap.exists, true);
+      assert.equal(fixStatsSnap.data()?.players?.[String(smPlayerId)]?.minutes, 7);
+
+      // 6. Cooldown 45s pe refreshLiveMatches pentru non-admin vs admin neafectat
+      const adminNoMockRes = await refreshFn({});
+      assert.equal(adminNoMockRes.data.success, true);
+      assert.equal(adminNoMockRes.data.cached, undefined);
+
+      const nonAdminEmail = `${tag}_user@supermanager.ro`;
+      await createUserWithEmailAndPassword(clientAuth, nonAdminEmail, 'Parola123!');
+      await signInWithEmailAndPassword(clientAuth, nonAdminEmail, 'Parola123!');
+
+      const nonAdminCachedRes = await refreshFn({});
+      assert.equal(nonAdminCachedRes.data.success, true);
+      assert.equal(nonAdminCachedRes.data.cached, true);
+      assert.equal(nonAdminCachedRes.data.matchesCount, 1);
     });
 
     it('AUTO-FINALIZE la 5 min dupa FT + Autogol (-25p) + Capitan 1x in player_scores vs 2x in clasament', async () => {

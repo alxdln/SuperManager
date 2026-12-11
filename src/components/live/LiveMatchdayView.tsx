@@ -34,6 +34,25 @@ const posColorMap: Record<PlayerPosition, { bg: string; text: string }> = {
   FWD: { bg: 'bg-rose-500/20 border-rose-500/40', text: 'text-rose-400' },
 };
 
+const getSportmonksMatchState = (match: any): string =>
+  String(
+    match?.state?.developer_name ||
+      match?.state?.state ||
+      match?.state?.short_name ||
+      match?.status ||
+      ''
+  )
+    .trim()
+    .toUpperCase();
+
+const isSportmonksPreMatch = (match: any): boolean => {
+  const matchState = getSportmonksMatchState(match);
+  return (
+    matchState === 'NS' ||
+    (!match?.minute && matchState !== 'HT' && !matchState.includes('INPLAY'))
+  );
+};
+
 export const LiveMatchdayView: React.FC = () => {
   const {
     user,
@@ -52,7 +71,6 @@ export const LiveMatchdayView: React.FC = () => {
     cancelDemoMatch,
     sportmonksScores,
     sportmonksActiveMatches,
-    refreshSportmonksLiveScores,
     testFixturesEnabled,
     toggleTestFixtures,
     standings,
@@ -63,10 +81,6 @@ export const LiveMatchdayView: React.FC = () => {
     hasSportmonksToken,
     isSyncingOverview,
   } = useFantasy();
-
-  useEffect(() => {
-    refreshSportmonksLiveScores();
-  }, [refreshSportmonksLiveScores]);
 
   const [countdown, setCountdown] = useState<{ days: string; hours: string; minutes: string; seconds: string }>({
     days: '00',
@@ -355,18 +369,44 @@ export const LiveMatchdayView: React.FC = () => {
         </div>
       )}
 
-      {/* Meciuri Live Sportmonks (doar când există meciuri live în desfășurare) */}
-      {sportmonksActiveMatches && sportmonksActiveMatches.length > 0 && (
+      {/* Meciuri Live / Pre-Match Sportmonks (când există meciuri active în snapshot) */}
+      {sportmonksActiveMatches && sportmonksActiveMatches.length > 0 && (() => {
+        const allActiveMatchesPreMatch = sportmonksActiveMatches.every(isSportmonksPreMatch);
+        return (
         <div className="space-y-3">
-          <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 border border-amber-500/50 shadow-xl space-y-3">
+          <div
+            className={`p-4 rounded-2xl bg-gradient-to-br border shadow-xl space-y-3 ${
+              allActiveMatchesPreMatch
+                ? 'from-sky-950/30 via-slate-900 to-slate-950 border-sky-500/40'
+                : 'from-amber-950/40 via-slate-900 to-slate-950 border-amber-500/50'
+            }`}
+          >
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                  <span>Meciuri Live SuperLiga (Sportmonks v3)</span>
-                  <span className="bg-rose-600 text-white text-[8px] font-black px-1.5 py-0.2 rounded-full">
-                    INPLAY
+                {allActiveMatchesPreMatch ? (
+                  <span className="w-2 h-2 rounded-full bg-sky-400" />
+                ) : (
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+                )}
+                <h3
+                  className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 flex-wrap ${
+                    allActiveMatchesPreMatch ? 'text-sky-300' : 'text-amber-400'
+                  }`}
+                >
+                  <span>
+                    {allActiveMatchesPreMatch
+                      ? 'Meciuri SuperLiga (Sportmonks v3)'
+                      : 'Meciuri Live SuperLiga (Sportmonks v3)'}
                   </span>
+                  {allActiveMatchesPreMatch ? (
+                    <span className="bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-bold px-2 py-0.5 rounded-full normal-case tracking-normal">
+                      Echipe confirmate · Începe în curând
+                    </span>
+                  ) : (
+                    <span className="bg-rose-600 text-white text-[8px] font-black px-1.5 py-0.2 rounded-full">
+                      INPLAY
+                    </span>
+                  )}
                 </h3>
               </div>
               {testFixturesEnabled && (
@@ -391,6 +431,8 @@ export const LiveMatchdayView: React.FC = () => {
                 match.scores?.find((s: any) => s.description === 'CURRENT')?.score?.participant2 ??
                 match.awayScore ?? 0;
               const liveEvents = match.events || [];
+              const matchState = getSportmonksMatchState(match);
+              const isPreMatch = isSportmonksPreMatch(match);
 
               return (
                 <div key={match.id || idx} className="p-3 bg-slate-950/80 rounded-xl border border-slate-800 space-y-2.5">
@@ -403,9 +445,15 @@ export const LiveMatchdayView: React.FC = () => {
                       <span className="font-mono text-xl font-black text-emerald-400">
                         {homeScore} - {awayScore}
                       </span>
-                      <span className="block text-[9px] font-bold text-amber-400 animate-pulse">
-                        {match.minute ? `${match.minute}' LIVE` : 'INPLAY'}
-                      </span>
+                      {isPreMatch ? (
+                        <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                          Echipe confirmate · Începe în curând
+                        </span>
+                      ) : (
+                        <span className="block text-[9px] font-bold text-amber-400 animate-pulse">
+                          {match.minute ? `${match.minute}' LIVE` : matchState === 'HT' ? 'HT · LIVE' : 'INPLAY'}
+                        </span>
+                      )}
                     </div>
                     <div className="flex-1 text-right min-w-0">
                       <span className="text-xs font-black text-white truncate block">{awayPart.name}</span>
@@ -435,15 +483,18 @@ export const LiveMatchdayView: React.FC = () => {
             })}
           </div>
 
-          {/* Info Bar for Live Matches */}
+          {/* Info Bar for Live / Pre-Match */}
           <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center gap-2 shadow-md">
-            <Activity className="w-4 h-4 text-emerald-400 animate-pulse shrink-0" />
+            <Activity className={`w-4 h-4 shrink-0 ${allActiveMatchesPreMatch ? 'text-sky-400' : 'text-emerald-400 animate-pulse'}`} />
             <span className="text-xs font-bold text-slate-200">
-              Punctajele fotbaliștilor se actualizează automat prin Sportmonks v3.
+              {allActiveMatchesPreMatch
+                ? 'Echipele de start sunt confirmate. Punctele live pornesc la fluierul de start.'
+                : 'Punctajele fotbaliștilor se actualizează automat prin Sportmonks v3.'}
             </span>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Main Sub-Navigation Tabs */}
       <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-2xl">

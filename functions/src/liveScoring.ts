@@ -303,12 +303,93 @@ interface BuiltFixturePlayerStats {
   awayGoals: number;
   isFT: boolean;
   stateStr: string;
+  minute: number;
   players: Record<
     string,
     { minutes: number; isStarter: boolean; details: any[]; teamId: number | string | null }
   >;
   liveScores: Record<string, number>;
   livePlayerDetails: Record<string, any>;
+}
+
+const CANCELLED_OR_POSTPONED_SPORTMONKS_STATES = new Set([
+  'POSTPONED',
+  'CANCELLED',
+  'ABANDONED',
+  'SUSPENDED',
+  'TBA',
+  'POSTP',
+  'CANC',
+]);
+
+function parseSportmonksKickoffTimestampMs(smFix: any): number {
+  if (typeof smFix?.starting_at_timestamp === 'number' && smFix.starting_at_timestamp > 0) {
+    return smFix.starting_at_timestamp * 1000;
+  }
+  if (typeof smFix?.starting_at === 'string' && smFix.starting_at.trim()) {
+    const rawDate = smFix.starting_at.trim();
+    const isoDate = rawDate.includes('T') ? rawDate : `${rawDate.replace(' ', 'T')}Z`;
+    const parsed = Date.parse(isoDate);
+    if (!isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+export function extractSportmonksLiveMinute(
+  smFix: any,
+  isLive: boolean,
+  isFT: boolean,
+  kickoffTimestamp?: number,
+  nowMs: number = Date.now()
+): number {
+  if (isFT) return 90;
+
+  const stateStr = String(
+    smFix?.state?.developer_name ||
+      smFix?.state?.state ||
+      smFix?.state?.short_name ||
+      smFix?.status ||
+      ''
+  )
+    .trim()
+    .toUpperCase();
+  const isHalfTime = ['HT', 'BREAK', 'HALF_TIME'].includes(stateStr);
+
+  if (Array.isArray(smFix?.periods) && smFix.periods.length > 0) {
+    const tickingPeriod = smFix.periods.find(
+      (p: any) => p?.ticking === true && Number.isFinite(Number(p?.minutes))
+    );
+    if (tickingPeriod) {
+      return Math.max(1, Math.round(Number(tickingPeriod.minutes)));
+    }
+    if (isHalfTime) {
+      return 45;
+    }
+    const lastPeriodWithMinutes = [...smFix.periods]
+      .reverse()
+      .find((p: any) => typeof p?.minutes === 'number' && p.minutes > 0);
+    if (lastPeriodWithMinutes) {
+      return Math.max(1, Math.round(Number(lastPeriodWithMinutes.minutes)));
+    }
+  }
+
+  if (typeof smFix?.minute === 'number' && smFix.minute > 0) {
+    return Math.round(smFix.minute);
+  }
+
+  if (isHalfTime) {
+    return 45;
+  }
+
+  if (isLive && typeof kickoffTimestamp === 'number' && kickoffTimestamp > 0) {
+    const elapsedMin = Math.floor((nowMs - kickoffTimestamp) / 60000) + 1;
+    if (stateStr === 'INPLAY_2ND_HALF' || stateStr === '2ND_HALF') {
+      return Math.max(46, Math.min(95, elapsedMin - 15));
+    }
+    return Math.max(1, Math.min(45, elapsedMin));
+  }
+
+  return 0;
 }
 
 function isOwnGoalEventServer(ev: any): boolean {
@@ -322,6 +403,15 @@ function isOwnGoalEventServer(ev: any): boolean {
 
 function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
   const { homeGoals, awayGoals, isFT, stateStr } = extractMatchGoals(match || {});
+  const isNotStarted = ['NS', 'TBA', 'DELAYED', 'POSTP'].includes(stateStr);
+  const isCancelledOrPostponed = CANCELLED_OR_POSTPONED_SPORTMONKS_STATES.has(stateStr);
+  const kickoffTimestamp = parseSportmonksKickoffTimestampMs(match);
+  const resolvedMinute = extractSportmonksLiveMinute(
+    match,
+    !isFT && !isNotStarted && !isCancelledOrPostponed,
+    isFT,
+    kickoffTimestamp
+  );
   const fixtureId =
     match?.id !== undefined && match?.id !== null ? String(match.id).trim() : '';
   const homeParticipantId =
@@ -379,16 +469,19 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       minutesPlayed = 90;
     }
 
-    // În timpul unui meci LIVE (!isFT), Sportmonks nu trimite întotdeauna type_id: 119 imediat;
+    // În timpul unui meci LIVE (!isFT și deja început), Sportmonks nu trimite întotdeauna type_id: 119 imediat;
     // titularii (sau jucătorii cu acțiuni deja înregistrate) primesc minute provizorii >= 1
     // pentru a nu forța actionPts = 0 și contextual = 0 pe live.
-    if (
+    // Dacă meciul este încă neînceput (NS/TBA/DELAYED/POSTP), păstrăm 0 minute și 0 puncte.
+    if (isNotStarted) {
+      minutesPlayed = 0;
+    } else if (
       !isFT &&
       typeof entry.minutesPlayed !== 'number' &&
       (!minDetail || minutesPlayed === 0) &&
       (isStarter === true || details.length > 0)
     ) {
-      minutesPlayed = Math.max(1, Math.round(Number(match?.minute) || 1));
+      minutesPlayed = Math.max(1, resolvedMinute || 1);
     }
 
     const isHome =
@@ -443,6 +536,7 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
     awayGoals,
     isFT,
     stateStr,
+    minute: resolvedMinute,
     players,
     liveScores,
     livePlayerDetails,
@@ -487,12 +581,17 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
     liveScores: Record<string, number>;
   }> = [];
 
+  const normalizedMatches: any[] = [];
   for (const match of matches) {
     const built = buildFixturePlayerStats(match);
     if (!built.isFT) {
       hasInPlay = true;
       allFinished = false;
     }
+
+    normalizedMatches.push(
+      match && typeof match === 'object' ? { ...match, minute: built.minute } : match
+    );
 
     Object.assign(scores, built.liveScores);
     Object.assign(playerDetails, built.livePlayerDetails);
@@ -524,7 +623,7 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
     : 'STANDBY';
 
   const snapshotPayload = {
-    matches,
+    matches: normalizedMatches,
     scores,
     playerDetails,
     updatedAt: nowIso,
@@ -542,7 +641,7 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
         {
           gwId: 'gw_current',
           scores,
-          matches,
+          matches: normalizedMatches,
           savedAt: nowIso,
           isFinalized: allFinished,
         },
@@ -563,7 +662,7 @@ async function fetchSportmonksInplayMatches(token: string): Promise<any[]> {
   if (!token) return [];
   const url = `https://api.sportmonks.com/v3/football/livescores/inplay?api_token=${encodeURIComponent(
     token
-  )}&include=participants;scores;state;events;lineups.details;lineups.player`;
+  )}&include=participants;scores;state;events;lineups.details;lineups.player;periods`;
 
   const response = await fetch(url, {
     method: 'GET',
@@ -755,15 +854,7 @@ function normalizeSportmonksFixtureServer(smFix: any, roundNumber: number) {
   const stateStr = String(
     smFix.state?.developer_name || smFix.state?.state || smFix.state?.short_name || smFix.status || ''
   ).toUpperCase();
-  const isCancelledOrPostponed = [
-    'POSTPONED',
-    'CANCELLED',
-    'ABANDONED',
-    'SUSPENDED',
-    'TBA',
-    'POSTP',
-    'CANC',
-  ].includes(stateStr);
+  const isCancelledOrPostponed = CANCELLED_OR_POSTPONED_SPORTMONKS_STATES.has(stateStr);
 
   const isLive =
     !isFT &&
@@ -781,15 +872,7 @@ function normalizeSportmonksFixtureServer(smFix: any, roundNumber: number) {
     ].includes(stateStr) ||
       [2, 3, 4, 6, 9, 21, 22, 23, 25].includes(Number(smFix.state_id)));
 
-  let kickoffTimestamp = 0;
-  if (typeof smFix.starting_at_timestamp === 'number' && smFix.starting_at_timestamp > 0) {
-    kickoffTimestamp = smFix.starting_at_timestamp * 1000;
-  } else if (typeof smFix.starting_at === 'string' && smFix.starting_at.trim()) {
-    const rawDate = smFix.starting_at.trim();
-    const isoDate = rawDate.includes('T') ? rawDate : `${rawDate.replace(' ', 'T')}Z`;
-    const parsed = Date.parse(isoDate);
-    if (!isNaN(parsed)) kickoffTimestamp = parsed;
-  }
+  const kickoffTimestamp = parseSportmonksKickoffTimestampMs(smFix);
 
   const scheduledTime =
     kickoffTimestamp > 0
@@ -853,7 +936,7 @@ function normalizeSportmonksFixtureServer(smFix: any, roundNumber: number) {
     stateShort: String(smFix.state?.short_name || ''),
     homeScore: homeGoals,
     awayScore: awayGoals,
-    minute: Number(smFix.minute) || (isFT ? 90 : isLive ? 45 : 0),
+    minute: extractSportmonksLiveMinute(smFix, isLive, isFT, kickoffTimestamp),
     isLive,
     isFinished: isFT,
     scheduledTime,
@@ -912,7 +995,7 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
     const roundNum = parseInt(String(roundObj.name || ''), 10) || 1;
     const roundUrl = `https://api.sportmonks.com/v3/football/rounds/${roundObj.id}?api_token=${encodeURIComponent(
       token
-    )}&include=fixtures.participants;fixtures.scores;fixtures.state;fixtures.venue;fixtures.events`;
+    )}&include=fixtures.participants;fixtures.scores;fixtures.state;fixtures.venue;fixtures.events;fixtures.periods`;
     const roundBody = await fetchSportmonksJson(roundUrl);
     const rawFixtures: any[] = Array.isArray(roundBody?.data?.fixtures)
       ? roundBody.data.fixtures
@@ -1294,20 +1377,47 @@ export const refreshLiveMatches = onCall(
       };
     }
 
+    const LIVE_REFRESH_COOLDOWN_MS = 45 * 1000;
+    const db = getFirestore();
+    const [currentSnap, adminSnap] = await Promise.all([
+      db.collection('live_matches').doc('current').get(),
+      db.collection('admins').doc(uid).get(),
+    ]);
+    const isCallerAdmin = adminSnap.exists;
+    const currentData = currentSnap.exists ? currentSnap.data() || {} : {};
+    const existingMatches = Array.isArray(currentData.matches) ? currentData.matches : [];
+    const existingScores =
+      currentData.scores && typeof currentData.scores === 'object' ? currentData.scores : {};
+    const lastUpdatedMs =
+      typeof currentData.updatedAt === 'string' ? Date.parse(currentData.updatedAt) || 0 : 0;
+
+    if (
+      !isCallerAdmin &&
+      currentSnap.exists &&
+      lastUpdatedMs > 0 &&
+      Date.now() - lastUpdatedMs < LIVE_REFRESH_COOLDOWN_MS
+    ) {
+      return {
+        success: true,
+        cached: true,
+        message: 'Snapshot live recent (<45s) returnat direct din Firestore.',
+        matchesCount: existingMatches.length,
+        scoredPlayersCount: Object.keys(existingScores).length,
+        status: currentData.status || 'STANDBY',
+        scores: existingScores,
+        updatedAt: currentData.updatedAt || null,
+      };
+    }
+
     const token = getSportmonksTokenSafe();
     if (!token) {
-      const db = getFirestore();
-      const currentSnap = await db.collection('live_matches').doc('current').get();
-      const existingMatches = currentSnap.exists && Array.isArray(currentSnap.data()?.matches)
-        ? currentSnap.data()!.matches
-        : [];
       return {
         success: true,
         message:
           'SPORTMONKS_API_TOKEN nu este configurat în acest mediu; se păstrează ultimul snapshot din Firestore.',
         matchesCount: existingMatches.length,
-        scoredPlayersCount: Object.keys(currentSnap.data()?.scores || {}).length,
-        status: currentSnap.data()?.status || 'STANDBY',
+        scoredPlayersCount: Object.keys(existingScores).length,
+        status: currentData.status || 'STANDBY',
       };
     }
 
@@ -2555,12 +2665,13 @@ export async function runAutoFinalizeEligibleMatches(options?: {
 }
 
 /**
- * Funcție programată (Scheduled Cloud Function Gen 2) care rulează la fiecare 5 minute
- * pentru a sincroniza scorurile live din Sportmonks și a auto-finaliza meciurile la 5 min după FT.
+ * Funcție programată (Scheduled Cloud Function Gen 2) care rulează la fiecare minut
+ * pentru a sincroniza scorurile live din Sportmonks (fără scrieri inutile pe STANDBY)
+ * și a auto-finaliza meciurile la 5 min după FT.
  */
 export const scheduledLiveScoresSync = onSchedule(
   {
-    schedule: 'every 5 minutes',
+    schedule: 'every 1 minutes',
     region: REGION,
     secrets: [SPORTMONKS_API_TOKEN],
   },
@@ -2574,10 +2685,32 @@ export const scheduledLiveScoresSync = onSchedule(
     try {
       const firestore = getFirestore();
       const liveMatches = await fetchSportmonksInplayMatches(token);
-      const result = await processAndSaveLiveMatchesSnapshot(
-        liveMatches,
-        'sportmonks_scheduled_cron'
-      );
+
+      let result: Record<string, any>;
+      if (liveMatches.length === 0) {
+        const currentSnap = await firestore.collection('live_matches').doc('current').get();
+        const currentData = currentSnap.exists ? currentSnap.data() || {} : null;
+        const currentMatches = Array.isArray(currentData?.matches) ? currentData!.matches : [];
+        if (currentSnap.exists && currentData?.status === 'STANDBY' && currentMatches.length === 0) {
+          result = {
+            matchesCount: 0,
+            scoredPlayersCount: 0,
+            status: 'STANDBY',
+            skippedStandbyWrite: true,
+            updatedAt: currentData?.updatedAt || null,
+          };
+        } else {
+          result = await processAndSaveLiveMatchesSnapshot(
+            liveMatches,
+            'sportmonks_scheduled_cron'
+          );
+        }
+      } else {
+        result = await processAndSaveLiveMatchesSnapshot(
+          liveMatches,
+          'sportmonks_scheduled_cron'
+        );
+      }
 
       try {
         const nowMs = Date.now();
@@ -2595,12 +2728,12 @@ export const scheduledLiveScoresSync = onSchedule(
           return kickoffMs > 0 && kickoffMs <= nowMs && nowMs - kickoffMs <= 4 * 60 * 60 * 1000;
         });
 
-        if (
-          !overviewSnap.exists ||
-          liveMatches.length > 0 ||
-          hasRecentUnfinishedMatch ||
-          nowMs - lastUpdatedMs > 15 * 60 * 1000
-        ) {
+        const overviewIntervalMs =
+          liveMatches.length > 0 || hasRecentUnfinishedMatch
+            ? 5 * 60 * 1000
+            : 15 * 60 * 1000;
+
+        if (!overviewSnap.exists || nowMs - lastUpdatedMs >= overviewIntervalMs) {
           await fetchAndSaveSuperligaOverview(token);
         }
       } catch (overviewErr: any) {
