@@ -6342,6 +6342,121 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
         expectedManagerTotal
       );
     });
+
+    it('POZITIV: refreshLiveMatches calculeaza si salveaza actionTimeline cu minutul real intre doua tick-uri', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const pass = 'Parola123!';
+      const adminTag = `tl_admin_${Date.now()}`;
+      const adminCred = await createUserWithEmailAndPassword(
+        clientAuth,
+        `${adminTag}@supermanager.ro`,
+        pass
+      );
+      await adminDb.collection('admins').doc(adminCred.user.uid).set({
+        role: 'admin',
+        createdAt: new Date().toISOString(),
+      });
+
+      const fixIdNum = 998877;
+      const fixDocId = String(fixIdNum);
+      const smPlayerId = 445566;
+      const smIdKey = String(smPlayerId);
+
+      // Curatam orice document anterior pentru fixtureId-ul de test
+      await adminDb.collection('fixture_player_stats').doc(fixDocId).delete();
+
+      const refreshFn = httpsCallable<any, any>(clientFunctions, 'refreshLiveMatches');
+
+      // Tick 1: minut 24 -> un sut ratat (type_id: 41, -3p)
+      await refreshFn({
+        source: 'emulator_test_tick1',
+        mockMatches: [
+          {
+            id: fixIdNum,
+            league_id: 474,
+            state: { developer_name: 'INPLAY_1ST_HALF', short_name: '1H' },
+            periods: [{ ticking: true, minutes: 24 }],
+            participants: [
+              { id: 601, name: 'FCSB', meta: { location: 'home' } },
+              { id: 602, name: 'CFR Cluj', meta: { location: 'away' } },
+            ],
+            scores: [
+              { description: 'CURRENT', score: { participant: 'home', goals: 0 } },
+              { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+            ],
+            lineups: [
+              {
+                player_id: smPlayerId,
+                team_id: 601,
+                type_id: 11,
+                position: 'MID',
+                details: [
+                  { type_id: 119, value: 24 },
+                  { type_id: 41, value: 1 },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      // Tick 2: minut 26 -> 41 ramane 1, se adauga 116: 2 si 27269: 1 (116 deduplicat -> 1x +1p si 1x +2p)
+      await refreshFn({
+        source: 'emulator_test_tick2',
+        mockMatches: [
+          {
+            id: fixIdNum,
+            league_id: 474,
+            state: { developer_name: 'INPLAY_1ST_HALF', short_name: '1H' },
+            periods: [{ ticking: true, minutes: 26 }],
+            participants: [
+              { id: 601, name: 'FCSB', meta: { location: 'home' } },
+              { id: 602, name: 'CFR Cluj', meta: { location: 'away' } },
+            ],
+            scores: [
+              { description: 'CURRENT', score: { participant: 'home', goals: 0 } },
+              { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+            ],
+            lineups: [
+              {
+                player_id: smPlayerId,
+                team_id: 601,
+                type_id: 11,
+                position: 'MID',
+                details: [
+                  { type_id: 119, value: 26 },
+                  { type_id: 41, value: 1 },
+                  { type_id: 116, value: 2 },
+                  { type_id: 27269, value: 1 },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const expectedTimeline = [
+        { minute: 24, typeId: 41, pts: -3 },
+        { minute: 26, typeId: 116, pts: 1 },
+        { minute: 26, typeId: 27269, pts: 2 },
+      ];
+
+      const statsSnap = await adminDb.collection('fixture_player_stats').doc(fixDocId).get();
+      assert.equal(statsSnap.exists, true);
+      assert.deepEqual(statsSnap.data()?.players?.[smIdKey]?.actionTimeline, expectedTimeline);
+
+      const liveCurrentSnap = await adminDb.collection('live_matches').doc('current').get();
+      assert.equal(liveCurrentSnap.exists, true);
+      assert.deepEqual(
+        liveCurrentSnap.data()?.playerDetails?.[smIdKey]?.actionTimeline,
+        expectedTimeline
+      );
+    });
   });
 });
 

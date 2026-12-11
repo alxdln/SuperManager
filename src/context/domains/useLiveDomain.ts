@@ -8,6 +8,7 @@ import {
   PlayerStats,
   SquadState,
   PlayerLastMatchDetails,
+  GranularActionEntry,
   SuperligaStanding,
   SuperligaNextMatch,
 } from '../../types/football';
@@ -85,10 +86,28 @@ export function useLiveDomain({
   const [sportmonksScores, setSportmonksScores] = useState<Map<number, number>>(() => new Map());
   const [provisionalFtScores, setProvisionalFtScores] = useState<Map<number, number>>(() => new Map());
   const [provisionalFtPlayerDetails, setProvisionalFtPlayerDetails] = useState<
-    Map<number, { minutes: number; details: any[]; contextual?: any; playerInfo?: any }>
+    Map<
+      number,
+      {
+        minutes: number;
+        details: any[];
+        actionTimeline?: GranularActionEntry[];
+        contextual?: any;
+        playerInfo?: any;
+      }
+    >
   >(() => new Map());
   const [sportmonksPlayerDetails, setSportmonksPlayerDetails] = useState<
-    Map<number, { minutes: number; details: any[]; contextual?: any; playerInfo?: any }>
+    Map<
+      number,
+      {
+        minutes: number;
+        details: any[];
+        actionTimeline?: GranularActionEntry[];
+        contextual?: any;
+        playerInfo?: any;
+      }
+    >
   >(new Map());
   const [sportmonksActiveMatches, setSportmonksActiveMatches] = useState<any[]>([]);
   const [isSportmonksPolling, setIsSportmonksPolling] = useState<boolean>(false);
@@ -216,7 +235,13 @@ export function useLiveDomain({
       const nextScores = new Map<number, number>();
       const nextDetails = new Map<
         number,
-        { minutes: number; details: any[]; contextual?: any; playerInfo?: any }
+        {
+          minutes: number;
+          details: any[];
+          actionTimeline?: GranularActionEntry[];
+          contextual?: any;
+          playerInfo?: any;
+        }
       >();
 
       const playerBySmId = new Map<number, Player>();
@@ -256,9 +281,13 @@ export function useLiveDomain({
                   minutes?: number;
                   isStarter?: boolean;
                   details?: any[];
+                  actionTimeline?: GranularActionEntry[];
                   teamId?: number | string | null;
                 };
                 const details = Array.isArray(entry.details) ? entry.details : [];
+                const actionTimeline = Array.isArray(entry.actionTimeline)
+                  ? entry.actionTimeline
+                  : undefined;
                 const minutes = typeof entry.minutes === 'number' ? entry.minutes : 0;
                 const isStarter = Boolean(entry.isStarter);
                 const knownPlayer = playerBySmId.get(smId);
@@ -283,6 +312,7 @@ export function useLiveDomain({
                 nextDetails.set(smId, {
                   minutes,
                   details,
+                  ...(actionTimeline ? { actionTimeline } : {}),
                   contextual,
                   playerInfo: knownPlayer
                     ? { name: knownPlayer.name, position: knownPlayer.position }

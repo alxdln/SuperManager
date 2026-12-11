@@ -12,6 +12,7 @@ import {
 } from '../src/utils/scoringEngine.ts';
 import {
   calculateLivePointsFromSportmonksServer,
+  computeUpdatedActionTimeline,
   SPORTMONKS_OWN_GOAL_TYPE_ID as SERVER_OWN_GOAL_TYPE_ID,
 } from '../functions/src/sportmonksScoring.ts';
 import {
@@ -365,6 +366,104 @@ describe('SuperManager Scoring Engine Tests', () => {
         const filledSlots = Object.values(resolved.startingSlots).filter(Boolean);
         assert.equal(filledSlots.length, 11);
       }
+    });
+  });
+
+  describe('computeUpdatedActionTimeline (Server 1-Min Granular Diff)', () => {
+    it('records type_id 41 (0 -> 1) at minute 24 as { minute: 24, typeId: 41, pts: -3 }', () => {
+      const timeline = computeUpdatedActionTimeline(
+        [],
+        [{ type_id: 41, value: 1 }],
+        [],
+        24
+      );
+      assert.deepEqual(timeline, [{ minute: 24, typeId: 41, pts: -3 }]);
+    });
+
+    it('deduplicates 116 + 27269 at minute 26 (+1p and +2p) and adds incremental actions at minute 27', () => {
+      const tick1 = computeUpdatedActionTimeline(
+        [],
+        [
+          { type_id: 116, value: 3 },
+          { type_id: 27269, value: 1 },
+        ],
+        [],
+        26
+      );
+      assert.deepEqual(tick1, [
+        { minute: 26, typeId: 116, pts: 1 },
+        { minute: 26, typeId: 116, pts: 1 },
+        { minute: 26, typeId: 27269, pts: 2 },
+      ]);
+
+      // În minutul 27 apare încă o pasă în treimea adversă (116: 4, 27269: 2 -> delta 116 = 0, delta 27269 = +1)
+      const tick2 = computeUpdatedActionTimeline(
+        [
+          { type_id: 116, value: 3 },
+          { type_id: 27269, value: 1 },
+        ],
+        [
+          { type_id: 116, value: 4 },
+          { type_id: 27269, value: 2 },
+        ],
+        tick1,
+        27
+      );
+      assert.deepEqual(tick2, [
+        { minute: 26, typeId: 116, pts: 1 },
+        { minute: 26, typeId: 116, pts: 1 },
+        { minute: 26, typeId: 27269, pts: 2 },
+        { minute: 27, typeId: 27269, pts: 2 },
+      ]);
+    });
+
+    it('removes the last matching entry when a counter decreases (2 -> 1)', () => {
+      const prevTimeline = [
+        { minute: 12, typeId: 41, pts: -3 },
+        { minute: 24, typeId: 116, pts: 1 },
+        { minute: 31, typeId: 41, pts: -3 },
+      ];
+      const nextTimeline = computeUpdatedActionTimeline(
+        [
+          { type_id: 41, value: 2 },
+          { type_id: 116, value: 1 },
+        ],
+        [
+          { type_id: 41, value: 1 },
+          { type_id: 116, value: 1 },
+        ],
+        prevTimeline,
+        32
+      );
+      assert.deepEqual(nextTimeline, [
+        { minute: 12, typeId: 41, pts: -3 },
+        { minute: 24, typeId: 116, pts: 1 },
+      ]);
+    });
+
+    it('excludes protocol/meta types (52, 79, 83, 84, own goal, 119) and derives pass errors (80 - 116)', () => {
+      const timeline = computeUpdatedActionTimeline(
+        [],
+        [
+          { type_id: 119, value: 40 },
+          { type_id: 52, value: 1 },
+          { type_id: 79, value: 1 },
+          { type_id: 84, value: 1 },
+          { type_id: 83, value: 1 },
+          { type_id: SERVER_OWN_GOAL_TYPE_ID, value: 1 },
+          { type_id: 80, value: 5 },
+          { type_id: 116, value: 3 },
+        ],
+        [],
+        40
+      );
+      assert.deepEqual(timeline, [
+        { minute: 40, typeId: 116, pts: 1 },
+        { minute: 40, typeId: 116, pts: 1 },
+        { minute: 40, typeId: 116, pts: 1 },
+        { minute: 40, typeId: 114, pts: -1 },
+        { minute: 40, typeId: 114, pts: -1 },
+      ]);
     });
   });
 });

@@ -3,6 +3,7 @@ import { useFantasy } from '../../context/FantasyContext';
 import { LeagueMember } from '../../types/football';
 import { formatCurrency } from '../../utils/scoringEngine';
 import { sortLeaderboardMembers } from '../../utils/leaderboard';
+import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
 import { ManagerSquadModal } from './ManagerSquadModal';
 import { ManagerSeasonStatsModal } from './ManagerSeasonStatsModal';
 import { Trophy, Medal, Flame, Copy, Check, ChevronRight, X, UserPlus, RefreshCw } from 'lucide-react';
@@ -14,6 +15,14 @@ export const LeaderboardView: React.FC = () => {
     leagueMembers,
     leagueSettings,
     squadPointsMatchday,
+    players,
+    squad,
+    fixtures,
+    currentSeasonGameweek,
+    currentRound,
+    sportmonksScores,
+    sportmonksActiveMatches,
+    isOverdraftPenalized,
     pendingLeagueRequests,
     approveLeagueJoinRequest,
     rejectLeagueJoinRequest,
@@ -45,9 +54,84 @@ export const LeaderboardView: React.FC = () => {
   const isLeagueAdmin =
     Boolean(user.id && leagueSettings.creatorId && leagueSettings.creatorId === user.id) || isAdmin;
 
+  const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
+  const hasActiveLiveMatch = useMemo(
+    () =>
+      (Array.isArray(sportmonksActiveMatches) && sportmonksActiveMatches.length > 0) ||
+      fixtures.some((f) => f.isLive),
+    [sportmonksActiveMatches, fixtures]
+  );
+
+  const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+
+  const membersForMatchday = useMemo(() => {
+    return leagueMembers.map((member) => {
+      const lineupSlots =
+        member.startingLineup && member.startingLineup.length > 0
+          ? member.startingLineup
+          : member.id === user.id
+          ? Object.entries(squad.startingSlots)
+              .filter(([, pId]) => Boolean(pId))
+              .map(([slotLabel, pId]) => ({
+                slotLabel: slotLabel.toUpperCase(),
+                playerId: pId!,
+                isCaptain: squad.captainPlayerId === pId,
+              }))
+          : [];
+
+      const computedLivePts =
+        member.id === user.id && isOverdraftPenalized
+          ? 0
+          : lineupSlots.reduce((sum, slot) => {
+              const player = playerMap.get(slot.playerId);
+              if (!player) return sum;
+              return (
+                sum +
+                resolvePlayerCurrentMatchdayPoints({
+                  player,
+                  fixture: findPlayerFixture(fixtures, player.clubId),
+                  currentSeasonGameweek: effectiveGameweek,
+                  sportmonksScores,
+                  sportmonksActiveMatches,
+                })
+              );
+            }, 0);
+
+      let effectiveMatchdayPoints: number;
+      if (member.id === user.id && isOverdraftPenalized && hasActiveLiveMatch) {
+        effectiveMatchdayPoints = 0;
+      } else if (hasActiveLiveMatch) {
+        effectiveMatchdayPoints = computedLivePts;
+      } else if ((member.matchdayPoints ?? 0) !== 0) {
+        effectiveMatchdayPoints = member.matchdayPoints;
+      } else if (computedLivePts !== 0) {
+        effectiveMatchdayPoints = computedLivePts;
+      } else {
+        effectiveMatchdayPoints = member.matchdayPoints ?? 0;
+      }
+
+      return {
+        ...member,
+        matchdayPoints: effectiveMatchdayPoints,
+      };
+    });
+  }, [
+    leagueMembers,
+    user.id,
+    squad.startingSlots,
+    squad.captainPlayerId,
+    isOverdraftPenalized,
+    playerMap,
+    fixtures,
+    effectiveGameweek,
+    sportmonksScores,
+    sportmonksActiveMatches,
+    hasActiveLiveMatch,
+  ]);
+
   const sortedMembers = useMemo(
-    () => sortLeaderboardMembers(leagueMembers, viewType),
-    [leagueMembers, viewType]
+    () => sortLeaderboardMembers(viewType === 'matchday' ? membersForMatchday : leagueMembers, viewType),
+    [membersForMatchday, leagueMembers, viewType]
   );
 
   const handleCopyCode = () => {
@@ -395,7 +479,7 @@ export const LeaderboardView: React.FC = () => {
                           Tu
                         </span>
                       )}
-                      {isMe && squadPointsMatchday > 0 && (
+                      {isMe && viewType === 'general' && squadPointsMatchday > 0 && (
                         <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                           Live: {squadPointsMatchday}p
                         </span>

@@ -11,6 +11,8 @@ import {
   SPORTMONKS_ACTION_POINTS,
   extractDetailValue,
   calculateLivePointsFromSportmonksServer,
+  computeUpdatedActionTimeline,
+  type GranularActionEntry,
   type ScoringPlayerPosition,
 } from './sportmonksScoring.js';
 
@@ -20,6 +22,8 @@ export {
   SPORTMONKS_ACTION_POINTS,
   extractDetailValue,
   calculateLivePointsFromSportmonksServer,
+  computeUpdatedActionTimeline,
+  type GranularActionEntry,
 };
 
 const REGION = 'europe-west1';
@@ -306,7 +310,13 @@ interface BuiltFixturePlayerStats {
   minute: number;
   players: Record<
     string,
-    { minutes: number; isStarter: boolean; details: any[]; teamId: number | string | null }
+    {
+      minutes: number;
+      isStarter: boolean;
+      details: any[];
+      teamId: number | string | null;
+      actionTimeline?: GranularActionEntry[];
+    }
   >;
   liveScores: Record<string, number>;
   livePlayerDetails: Record<string, any>;
@@ -546,11 +556,14 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
 async function writeFixturePlayerStatsPreservingMeta(
   db: FirebaseFirestore.Firestore,
   docId: string,
-  payload: Record<string, any>
+  payload: Record<string, any>,
+  existingDataOverride?: Record<string, any>
 ): Promise<void> {
   const ref = db.collection('fixture_player_stats').doc(docId);
-  const existingSnap = await ref.get();
-  const existingData = existingSnap.exists ? existingSnap.data() || {} : {};
+  const existingData =
+    existingDataOverride !== undefined
+      ? existingDataOverride
+      : await ref.get().then((snap) => (snap.exists ? snap.data() || {} : {}));
   const preservedMeta: Record<string, any> = {};
   if (typeof existingData.ftDetectedAt === 'string') {
     preservedMeta.ftDetectedAt = existingData.ftDetectedAt;
@@ -567,6 +580,30 @@ async function writeFixturePlayerStatsPreservingMeta(
   await ref.set({ ...preservedMeta, ...payload });
 }
 
+function attachActionTimelineFromExistingDoc(
+  built: BuiltFixturePlayerStats,
+  existingData: Record<string, any>
+): void {
+  const existingPlayers =
+    existingData?.players && typeof existingData.players === 'object'
+      ? (existingData.players as Record<string, any>)
+      : {};
+  for (const [smIdKey, currPlayer] of Object.entries(built.players)) {
+    const prevPlayer = existingPlayers[smIdKey];
+    const hasPrevTimeline = Array.isArray(prevPlayer?.actionTimeline);
+    const actionTimeline = computeUpdatedActionTimeline(
+      hasPrevTimeline ? (prevPlayer.details || []) : [],
+      currPlayer.details,
+      hasPrevTimeline ? prevPlayer.actionTimeline : [],
+      built.minute
+    );
+    currPlayer.actionTimeline = actionTimeline;
+    if (built.livePlayerDetails[smIdKey]) {
+      built.livePlayerDetails[smIdKey].actionTimeline = actionTimeline;
+    }
+  }
+}
+
 async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: string) {
   const db = getFirestore();
   const scores: Record<string, number> = {};
@@ -577,8 +614,9 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
   const fixtureStatsWrites: Array<{
     fixtureId: string;
     isFT: boolean;
-    players: Record<string, { minutes: number; isStarter: boolean; details: any[]; teamId: number | string | null }>;
+    players: BuiltFixturePlayerStats['players'];
     liveScores: Record<string, number>;
+    existingData?: Record<string, any>;
   }> = [];
 
   const normalizedMatches: any[] = [];
@@ -587,6 +625,13 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
     if (!built.isFT) {
       hasInPlay = true;
       allFinished = false;
+    }
+
+    let existingData: Record<string, any> | undefined;
+    if (built.fixtureId) {
+      const existingSnap = await db.collection('fixture_player_stats').doc(built.fixtureId).get();
+      existingData = existingSnap.exists ? existingSnap.data() || {} : {};
+      attachActionTimelineFromExistingDoc(built, existingData);
     }
 
     normalizedMatches.push(
@@ -602,18 +647,24 @@ async function processAndSaveLiveMatchesSnapshot(matches: any[], sourceLabel: st
         isFT: built.isFT,
         players: built.players,
         liveScores: built.liveScores,
+        existingData,
       });
     }
   }
 
   for (const item of fixtureStatsWrites) {
-    await writeFixturePlayerStatsPreservingMeta(db, item.fixtureId, {
-      fixtureId: item.fixtureId,
-      isFT: item.isFT,
-      updatedAt: nowIso,
-      players: item.players,
-      liveScores: item.liveScores,
-    });
+    await writeFixturePlayerStatsPreservingMeta(
+      db,
+      item.fixtureId,
+      {
+        fixtureId: item.fixtureId,
+        isFT: item.isFT,
+        updatedAt: nowIso,
+        players: item.players,
+        liveScores: item.liveScores,
+      },
+      item.existingData
+    );
   }
 
   const status: 'INPLAY' | 'FT' | 'STANDBY' = hasInPlay
@@ -1822,17 +1873,25 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
       }
 
       const statsDocId = isNumericFixtureId ? rawFixtureId : fixtureKey;
+      const existingStatsSnap = await db.collection('fixture_player_stats').doc(statsDocId).get();
+      const existingStatsData = existingStatsSnap.exists ? existingStatsSnap.data() || {} : {};
+      attachActionTimelineFromExistingDoc(built, existingStatsData);
       const fetchedAt = new Date().toISOString();
-      await writeFixturePlayerStatsPreservingMeta(db, statsDocId, {
-        fixtureId: statsDocId,
-        isFT: true,
-        ...(sportmonksGameweek ? { round: sportmonksGameweek } : {}),
-        source: 'sportmonks_fixture',
-        fetchedAt,
-        updatedAt: fetchedAt,
-        players: built.players,
-        liveScores: built.liveScores,
-      });
+      await writeFixturePlayerStatsPreservingMeta(
+        db,
+        statsDocId,
+        {
+          fixtureId: statsDocId,
+          isFT: true,
+          ...(sportmonksGameweek ? { round: sportmonksGameweek } : {}),
+          source: 'sportmonks_fixture',
+          fetchedAt,
+          updatedAt: fetchedAt,
+          players: built.players,
+          liveScores: built.liveScores,
+        },
+        existingStatsData
+      );
 
       smPlayersMap = built.players;
       hasSportmonksData = true;

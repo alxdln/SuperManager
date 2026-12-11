@@ -315,10 +315,17 @@ export type MatchEventType =
   | 'team_goal_scored'
   | 'team_goal_conceded';
 
+export interface GranularActionEntry {
+  minute: number;
+  typeId: number;
+  pts: number;
+}
+
 export interface MatchLiveEvent {
   id: string;
   minute: number;
   type: MatchEventType;
+  title?: string;
   playerId: string;
   playerName: string;
   clubId: string;

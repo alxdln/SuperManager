@@ -137,6 +137,157 @@ export function extractDetailValue(item: any): number {
   return 0;
 }
 
+export interface GranularActionEntry {
+  minute: number;
+  typeId: number;
+  pts: number;
+}
+
+const EXCLUDED_GRANULAR_TYPE_IDS = new Set<number>([
+  119,
+  117172,
+  58,
+  102,
+  89,
+  62,
+  126,
+  52,
+  79,
+  83,
+  84,
+  SPORTMONKS_OWN_GOAL_TYPE_ID,
+]);
+
+function extractDeduplicatedGranularActionCounts(
+  details: any[]
+): Map<number, { count: number; pts: number }> {
+  const result = new Map<number, { count: number; pts: number }>();
+  if (!Array.isArray(details) || details.length === 0) return result;
+
+  const rawCounts = new Map<number, number>();
+  for (const item of details) {
+    const typeId = Number(item?.type_id);
+    if (!Number.isFinite(typeId) || EXCLUDED_GRANULAR_TYPE_IDS.has(typeId)) continue;
+    const val = Math.max(0, Math.round(extractDetailValue(item)));
+    rawCounts.set(typeId, (rawCounts.get(typeId) ?? 0) + val);
+  }
+
+  const setCount = (typeId: number, count: number, pts: number) => {
+    if (pts !== 0 && count > 0) {
+      result.set(typeId, { count, pts });
+    }
+  };
+
+  // 1. Parade portar (57 = total parade, 104 = parade din careu)
+  const count104 = rawCounts.get(104) ?? 0;
+  const count57 = Math.max(0, (rawCounts.get(57) ?? 0) - count104);
+  setCount(104, count104, SCORING_RULES.SAVE_IN_BOX);
+  setCount(57, count57, SCORING_RULES.SAVE);
+
+  // 2. Pase reușite & în treimea adversă (116, 27269) + pase greșite (114 / 80-116)
+  const raw116 = rawCounts.get(116) ?? 0;
+  const count27269 = rawCounts.get(27269) ?? 0;
+  const eff116 = count27269 > 0 ? Math.max(0, raw116 - count27269) : raw116;
+  setCount(116, eff116, SPORTMONKS_ACTION_POINTS[116] ?? 1);
+  setCount(27269, count27269, SPORTMONKS_ACTION_POINTS[27269] ?? 2);
+
+  const totalPasses80 = rawCounts.get(80) ?? 0;
+  const err114 = rawCounts.has(114)
+    ? Math.max(0, rawCounts.get(114) ?? 0)
+    : Math.max(0, totalPasses80 - raw116);
+  setCount(114, err114, SPORTMONKS_ACTION_POINTS[114] ?? -1);
+
+  // 3. Deduplicare aliasuri Sportmonks v3 (78 ignorat dacă există 27267; 66 dacă există 100; 27264 dacă există 123)
+  if (rawCounts.has(27267)) {
+    setCount(27267, rawCounts.get(27267) ?? 0, SCORING_RULES.TACKLE);
+  } else {
+    setCount(78, rawCounts.get(78) ?? 0, SCORING_RULES.TACKLE);
+  }
+
+  if (rawCounts.has(100)) {
+    setCount(100, rawCounts.get(100) ?? 0, SCORING_RULES.INTERCEPTION);
+  } else {
+    setCount(66, rawCounts.get(66) ?? 0, SCORING_RULES.INTERCEPTION);
+  }
+
+  if (rawCounts.has(123)) {
+    setCount(123, rawCounts.get(123) ?? 0, SCORING_RULES.LONG_PASS);
+  } else {
+    setCount(27264, rawCounts.get(27264) ?? 0, SCORING_RULES.LONG_PASS);
+  }
+
+  // 4. ID-uri unice explicite gestionate special în motorul de scor
+  setCount(97, rawCounts.get(97) ?? 0, SCORING_RULES.SHOT_BLOCKED);
+  setCount(56, rawCounts.get(56) ?? 0, SCORING_RULES.FOUL_COMMITTED);
+  setCount(113, rawCounts.get(113) ?? 0, SPORTMONKS_ACTION_POINTS[113] ?? 25);
+
+  // 5. Restul acțiunilor individuale unice
+  for (const [typeId, count] of rawCounts.entries()) {
+    if (SPECIAL_HANDLED_SPORTMONKS_TYPES.has(typeId)) continue;
+    const pts = SPORTMONKS_ACTION_POINTS[typeId] || 0;
+    setCount(typeId, count, pts);
+  }
+
+  return result;
+}
+
+export function computeUpdatedActionTimeline(
+  prevDetails: any[],
+  nextDetails: any[],
+  prevTimeline: GranularActionEntry[],
+  currentMinute: number
+): GranularActionEntry[] {
+  const safeMinute = Math.max(1, Math.round(Number(currentMinute) || 1));
+  const timeline: GranularActionEntry[] = Array.isArray(prevTimeline)
+    ? prevTimeline.map((entry) => ({
+        minute: Math.max(1, Math.round(Number(entry.minute) || 1)),
+        typeId: Number(entry.typeId),
+        pts: Number(entry.pts) || 0,
+      }))
+    : [];
+
+  const isFirstRun =
+    timeline.length === 0 && (!Array.isArray(prevDetails) || prevDetails.length === 0);
+  const prevMap = isFirstRun
+    ? new Map<number, { count: number; pts: number }>()
+    : extractDeduplicatedGranularActionCounts(prevDetails);
+  const nextMap = extractDeduplicatedGranularActionCounts(
+    Array.isArray(nextDetails) ? nextDetails : []
+  );
+
+  const allTypeIds = new Set<number>([
+    ...prevMap.keys(),
+    ...nextMap.keys(),
+    ...timeline.map((e) => e.typeId),
+  ]);
+
+  for (const typeId of allTypeIds) {
+    const prevCount = prevMap.get(typeId)?.count ?? 0;
+    const nextEntry = nextMap.get(typeId);
+    const nextCount = nextEntry?.count ?? 0;
+    const pts =
+      nextEntry?.pts ?? prevMap.get(typeId)?.pts ?? (SPORTMONKS_ACTION_POINTS[typeId] || 0);
+    if (pts === 0) continue;
+
+    const delta = nextCount - prevCount;
+    if (delta > 0) {
+      for (let i = 0; i < delta; i++) {
+        timeline.push({ minute: safeMinute, typeId, pts });
+      }
+    } else if (delta < 0) {
+      let toRemove = Math.abs(delta);
+      for (let idx = timeline.length - 1; idx >= 0 && toRemove > 0; idx--) {
+        if (timeline[idx].typeId === typeId) {
+          timeline.splice(idx, 1);
+          toRemove--;
+        }
+      }
+    }
+  }
+
+  return timeline;
+}
+
 export function calculateLivePointsFromSportmonksServer(
   details: Array<{ type_id: number; data?: { value?: any }; value?: any }>
 ): number {

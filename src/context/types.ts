@@ -7,6 +7,7 @@ import {
   Transaction,
   Fixture,
   MatchLiveEvent,
+  GranularActionEntry,
   Prediction,
   LeagueMember,
   LeagueSettings,
@@ -173,7 +174,16 @@ export interface FantasyContextType {
 
   // Sportmonks v3 Live Stats & Mappings
   sportmonksScores: Map<number, number>;
-  sportmonksPlayerDetails: Map<number, { minutes: number; details: any[]; contextual?: any; playerInfo?: any }>;
+  sportmonksPlayerDetails: Map<
+    number,
+    {
+      minutes: number;
+      details: any[];
+      actionTimeline?: GranularActionEntry[];
+      contextual?: any;
+      playerInfo?: any;
+    }
+  >;
   sportmonksActiveMatches: any[];
   isSportmonksPolling: boolean;
   standings: SuperligaStanding[];
