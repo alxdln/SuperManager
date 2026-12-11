@@ -232,17 +232,22 @@ export type AuctionItem = UnifiedMarketItem;
 
 export interface Transaction {
   id: string;
-  type: 'buy' | 'sell' | 'auction_win' | 'reward' | 'prediction_win';
+  userId?: string;
+  leagueId?: string;
+  type: 'buy' | 'sell' | 'auction_win' | 'reward' | 'clause_triggered' | 'prediction_win';
   playerId?: string;
   playerName?: string;
   amount: number;
   date: string;
   description: string;
+  soldToLeague?: boolean;
+  createdAt?: string;
 }
 
 export interface LeagueNewsArticle {
   id: string;
   leagueId?: string;
+  userId?: string;
   timestamp?: number;
   title: string;
   summary: string;

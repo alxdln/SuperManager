@@ -620,6 +620,7 @@ export const joinLeagueByCode = onCall<
       tx.set(firestore.collection('league_news').doc(joinNewsId), {
         id: joinNewsId,
         leagueId: league.id,
+        userId: uid,
         timestamp: Date.now(),
         date: formatShortRoDateServer(),
         tag: 'ETAPĂ',
@@ -865,6 +866,7 @@ export const respondLeagueJoinRequest = onCall<
     tx.set(firestore.collection('league_news').doc(approveNewsId), {
       id: approveNewsId,
       leagueId: reqData.leagueId,
+      userId: reqData.userId,
       timestamp: Date.now(),
       date: formatShortRoDateServer(),
       tag: 'ETAPĂ',

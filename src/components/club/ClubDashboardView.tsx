@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
-import { LeagueNewsArticle } from '../../types/football';
+import { LeagueMember, LeagueNewsArticle, Transaction } from '../../types/football';
 import { formatCurrency } from '../../utils/scoringEngine';
 import {
   Shield,
@@ -115,12 +115,188 @@ function parseTransferFeedCard(item: LeagueNewsArticle): {
   };
 }
 
+function isMemberJoinOrFounderNotice(item: LeagueNewsArticle): boolean {
+  if (isTransferNewsItem(item)) return false;
+  if (isStarterSquadNotice(item)) return true;
+  const titleLower = (item.title || '').toLowerCase();
+  const summaryLower = (item.summary || '').toLowerCase();
+  return (
+    summaryLower.includes('intrat') ||
+    summaryLower.includes('alăturat') ||
+    summaryLower.includes('fondat') ||
+    titleLower.includes('intrat') ||
+    titleLower.includes('fondat')
+  );
+}
+
+function isMemberLeaveNotice(item: LeagueNewsArticle): boolean {
+  if (isTransferNewsItem(item)) return false;
+  const summaryLower = (item.summary || '').toLowerCase();
+  return summaryLower.includes('părăsit') || summaryLower.includes('eliminat');
+}
+
+function extractJoinManagerNameLower(summary: string): string {
+  const trimmed = String(summary || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('·')) {
+    return trimmed.split('·')[0].trim().toLowerCase();
+  }
+  const match = trimmed.match(/^(.+?)\s+(?:a intrat|s-a alăturat|a fondat)\b/i);
+  return match?.[1]?.trim().toLowerCase() || '';
+}
+
+function doesJoinArticleMatchMember(item: LeagueNewsArticle, member: LeagueMember): boolean {
+  if (item.userId && member.id && item.userId === member.id) return true;
+  if (
+    member.id &&
+    member.id.length >= 6 &&
+    item.id?.startsWith('news_join_') &&
+    item.id.endsWith(`_${member.id.slice(0, 6)}`)
+  ) {
+    return true;
+  }
+  const titleLower = String(item.title || '').trim().toLowerCase();
+  const mgrLower = extractJoinManagerNameLower(item.summary || '');
+  const memberNameLower = String(member.name || '').trim().toLowerCase();
+  const memberTeamLower = String(member.teamName || '').trim().toLowerCase();
+
+  if (memberNameLower && (mgrLower === memberNameLower || titleLower === memberNameLower)) {
+    return true;
+  }
+  if (memberTeamLower && titleLower === memberTeamLower) {
+    return true;
+  }
+  return false;
+}
+
+function getTransactionTimestampMs(tx: Transaction): number {
+  if (tx.createdAt) {
+    const parsed = Date.parse(tx.createdAt);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  const match = tx.id?.match(/(\d{13})/);
+  return match ? Number(match[1]) : 0;
+}
+
+function mapTransactionToTransferNews(
+  tx: Transaction,
+  currentLeagueId: string,
+  myTeamName: string,
+  playerNameById: Map<string, string>
+): LeagueNewsArticle | null {
+  if (
+    tx.type !== 'buy' &&
+    tx.type !== 'sell' &&
+    tx.type !== 'auction_win' &&
+    tx.type !== 'clause_triggered'
+  ) {
+    return null;
+  }
+  if (tx.leagueId && currentLeagueId && tx.leagueId !== currentLeagueId) {
+    return null;
+  }
+
+  const desc = String(tx.description || '').trim();
+  const descLower = desc.toLowerCase();
+  const txTs = getTransactionTimestampMs(tx);
+  const txDate =
+    txTs > 0
+      ? new Date(txTs).toLocaleString('ro-RO', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : tx.date || 'recent';
+
+  const fallbackDescName =
+    desc.match(/^Vânzare\s+(.+?)\s+către\s+/i)?.[1]?.trim() ||
+    desc.match(/\bpentru\s+(.+)$/i)?.[1]?.trim() ||
+    '';
+  const resolvedPlayerName =
+    String(tx.playerName || '').trim() ||
+    (tx.playerId ? playerNameById.get(tx.playerId) || '' : '') ||
+    fallbackDescName ||
+    'Transfer';
+
+  const myTeamClean = cleanPartyName(myTeamName) || 'Clubul Meu';
+  let tag: LeagueNewsArticle['tag'] = 'TRANSFER';
+  let sellerName = '';
+  let buyerName = '';
+
+  if (tx.type === 'clause_triggered' || descLower.includes('clauz')) {
+    tag = 'CLAUZĂ ACTIVATĂ';
+    if (tx.type === 'sell') {
+      sellerName = myTeamClean;
+      buyerName = cleanPartyName(desc.match(/achitată de\s+(.+?)\s+pentru/i)?.[1]);
+    } else {
+      buyerName = myTeamClean;
+      sellerName = cleanPartyName(desc.match(/de la\s+(.+)$/i)?.[1]) || 'Superliga';
+    }
+  } else if (tx.type === 'auction_win' || descLower.includes('licita')) {
+    tag = 'LICITAȚIE';
+    if (tx.type === 'sell') {
+      sellerName = myTeamClean;
+      buyerName = cleanPartyName(desc.match(/câștigată de\s+(.+)$/i)?.[1]);
+    } else {
+      buyerName = myTeamClean;
+      sellerName = cleanPartyName(desc.match(/de la\s+(.+)$/i)?.[1]) || 'Superliga';
+    }
+  } else if (
+    tx.soldToLeague ||
+    descLower.includes('către ligă') ||
+    descLower.includes('cota garantată')
+  ) {
+    tag = 'TRANSFER';
+    sellerName = myTeamClean;
+    buyerName = 'Superliga';
+  } else if (tx.type === 'sell') {
+    tag = 'TRANSFER';
+    sellerName = myTeamClean;
+    buyerName = cleanPartyName(desc.match(/către\s+(.+?)(?:\s+pentru\s+|$)/i)?.[1]);
+  } else {
+    tag = 'TRANSFER';
+    buyerName = myTeamClean;
+    sellerName =
+      cleanPartyName(desc.match(/(?:acceptată de|de la)\s+(.+?)(?:\s+pentru\s+|$)/i)?.[1]) ||
+      'Superliga';
+  }
+
+  const suffix =
+    tag === 'CLAUZĂ ACTIVATĂ' ? ' (Clauză)' : tag === 'LICITAȚIE' ? ' (Licitație)' : '';
+  const summary =
+    sellerName && buyerName
+      ? `${sellerName} → ${buyerName}${suffix}`
+      : buyerName
+      ? `→ ${buyerName}${suffix}`
+      : sellerName
+      ? `${sellerName} →${suffix}`
+      : desc;
+
+  return {
+    id: `tx_feed_${tx.id}`,
+    leagueId: currentLeagueId || tx.leagueId,
+    timestamp: txTs,
+    title: resolvedPlayerName,
+    summary,
+    content: '',
+    date: txDate,
+    tag,
+    amount: tx.amount,
+    playerName: resolvedPlayerName,
+    ...(sellerName ? { sellerName } : {}),
+    ...(buyerName ? { buyerName } : {}),
+  };
+}
+
 export const ClubDashboardView: React.FC = () => {
   const {
     user,
+    players,
     squadTotalValue,
     squadCount,
     newsArticles,
+    transactions,
     leagueSettings,
     leagueMembers,
   } = useFantasy();
@@ -138,55 +314,110 @@ export const ClubDashboardView: React.FC = () => {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  // Build real league-scoped activity feed: transfers + members joined since league creation
+  // Build real league-scoped activity feed: transfers (league_news + transactions) + deduped members
   const leagueActivityFeed = useMemo(() => {
     const currentLeagueId = user.leagueId || '';
-    const scopedArticles = newsArticles.filter((item) => {
-      if (item.leagueId && currentLeagueId && item.leagueId !== currentLeagueId) return false;
-      const summaryLower = item.summary.toLowerCase();
-      const titleLower = item.title.toLowerCase();
-      const isMemberEvent =
-        summaryLower.includes('intrat') ||
-        summaryLower.includes('alăturat') ||
-        summaryLower.includes('fondat') ||
-        summaryLower.includes('părăsit') ||
-        summaryLower.includes('eliminat') ||
-        summaryLower.includes('lot de start') ||
-        titleLower.includes('pachet de debut');
-      return isTransferNewsItem(item) || isMemberEvent;
-    });
-
-    const memberArticles: LeagueNewsArticle[] = leagueMembers.map((m) => {
-      const isCreator = Boolean(leagueSettings?.creatorId && m.id === leagueSettings.creatorId);
-      return {
-        id: `member_join_${m.id}`,
-        leagueId: currentLeagueId,
-        timestamp: 0,
-        title: m.teamName,
-        summary: isCreator ? `${m.name} · A fondat liga` : `${m.name} · A intrat în ligă`,
-        content: '',
-        date: 'în ligă',
-        tag: 'ETAPĂ' as const,
-      };
-    });
-
-    // Avoid duplicating member join entries if a newsArticle already describes the same team joining
-    const existingMemberTexts = scopedArticles.map(
-      (a) => `${a.title} ${a.summary}`.toLowerCase()
+    const scopedNews = newsArticles.filter(
+      (item) => !(item.leagueId && currentLeagueId && item.leagueId !== currentLeagueId)
     );
-    const uniqueMemberArticles = memberArticles.filter((ma) => {
-      const teamLower = ma.title.toLowerCase();
-      return !existingMemberTexts.some(
-        (txt) =>
-          txt.includes(teamLower) &&
-          (txt.includes('intrat') || txt.includes('alăturat') || txt.includes('fondat'))
-      );
-    });
 
-    return [...scopedArticles, ...uniqueMemberArticles].sort(
-      (a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)
+    const transferNewsArticles = scopedNews.filter((item) => isTransferNewsItem(item));
+    const joinOrFounderNewsArticles = scopedNews.filter((item) =>
+      isMemberJoinOrFounderNotice(item)
     );
-  }, [newsArticles, leagueMembers, user.leagueId, leagueSettings?.creatorId]);
+    const leaveNewsArticles = scopedNews.filter((item) => isMemberLeaveNotice(item));
+
+    const playerNameById = new Map(players.map((p) => [p.id, p.name]));
+    const myTeamDisplay = user.teamName || user.name || 'Clubul Meu';
+
+    const extraTxArticles: LeagueNewsArticle[] = transactions
+      .map((tx) =>
+        mapTransactionToTransferNews(tx, currentLeagueId, myTeamDisplay, playerNameById)
+      )
+      .filter((txArt): txArt is LeagueNewsArticle => {
+        if (!txArt) return false;
+        const txPlayerLower = String(txArt.playerName || '').trim().toLowerCase();
+        const txTs = txArt.timestamp ?? 0;
+
+        const isDuplicateInNews = transferNewsArticles.some((art) => {
+          const artPlayerLower = String(
+            art.playerName || parseTransferFeedCard(art).playerName || ''
+          )
+            .trim()
+            .toLowerCase();
+          if (!txPlayerLower || !artPlayerLower || txPlayerLower !== artPlayerLower) {
+            return false;
+          }
+          if (typeof art.amount === 'number' && typeof txArt.amount === 'number') {
+            if (art.amount !== txArt.amount) return false;
+          }
+          const artTs = art.timestamp ?? 0;
+          if (artTs === 0 || txTs === 0) return true;
+          return Math.abs(artTs - txTs) <= 3 * 60 * 1000;
+        });
+
+        return !isDuplicateInNews;
+      });
+
+    let dedupedMemberArticles: LeagueNewsArticle[] = [];
+    if (leagueMembers.length > 0) {
+      dedupedMemberArticles = leagueMembers.map((m) => {
+        const isCreator = Boolean(leagueSettings?.creatorId && m.id === leagueSettings.creatorId);
+        const matchingArticles = joinOrFounderNewsArticles.filter((art) =>
+          doesJoinArticleMatchMember(art, m)
+        );
+        const preferredMatches = matchingArticles.filter((art) => !isStarterSquadNotice(art));
+        const pool = preferredMatches.length > 0 ? preferredMatches : matchingArticles;
+        const latestMatch = pool.reduce<LeagueNewsArticle | null>((best, curr) => {
+          if (!best) return curr;
+          return (curr.timestamp ?? 0) > (best.timestamp ?? 0) ? curr : best;
+        }, null);
+        const ts = latestMatch?.timestamp ?? 0;
+
+        return {
+          id: `member_join_${m.id}`,
+          leagueId: currentLeagueId,
+          userId: m.id,
+          timestamp: ts,
+          title: m.teamName,
+          summary: isCreator ? `${m.name} · A fondat liga` : `${m.name} · A intrat în ligă`,
+          content: '',
+          date: ts > 0 && latestMatch?.date ? latestMatch.date : 'în ligă',
+          tag: 'ETAPĂ' as const,
+        };
+      });
+    } else {
+      const seenKeys = new Set<string>();
+      dedupedMemberArticles = joinOrFounderNewsArticles
+        .filter((item) => !isStarterSquadNotice(item))
+        .filter((item) => {
+          const key =
+            item.userId ||
+            extractJoinManagerNameLower(item.summary || '') ||
+            String(item.title || '').trim().toLowerCase() ||
+            item.id;
+          if (seenKeys.has(key)) return false;
+          seenKeys.add(key);
+          return true;
+        });
+    }
+
+    return [
+      ...transferNewsArticles,
+      ...extraTxArticles,
+      ...leaveNewsArticles,
+      ...dedupedMemberArticles,
+    ].sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+  }, [
+    newsArticles,
+    transactions,
+    players,
+    leagueMembers,
+    user.leagueId,
+    user.teamName,
+    user.name,
+    leagueSettings?.creatorId,
+  ]);
 
   // Filter news feed
   const filteredFeed = leagueActivityFeed.filter((item) => {

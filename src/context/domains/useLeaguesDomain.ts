@@ -259,6 +259,7 @@ export function useLeaguesDomain({
             content: String(data.content || ''),
             date: String(data.date || 'azi'),
             tag: data.tag || 'ETAPĂ',
+            ...(typeof data.userId === 'string' ? { userId: data.userId } : {}),
             ...(typeof data.amount === 'number' ? { amount: data.amount } : {}),
             ...(typeof data.playerName === 'string' ? { playerName: data.playerName } : {}),
             ...(typeof data.buyerName === 'string' ? { buyerName: data.buyerName } : {}),
@@ -283,15 +284,25 @@ export function useLeaguesDomain({
     const mergedLocal = localNewsArticles.filter((loc) => {
       if (byId.has(loc.id)) return false;
       const locTs = loc.timestamp ?? 0;
-      const duplicateServer = serverNewsArticles.some(
-        (srv) =>
+      const duplicateServer = serverNewsArticles.some((srv) => {
+        if (
+          srv.tag === 'ETAPĂ' &&
+          loc.tag === 'ETAPĂ' &&
+          srv.userId &&
+          loc.userId &&
+          srv.userId === loc.userId
+        ) {
+          return true;
+        }
+        return (
           srv.tag === loc.tag &&
           srv.playerName &&
           loc.playerName &&
           srv.playerName === loc.playerName &&
           srv.amount === loc.amount &&
           Math.abs((srv.timestamp ?? 0) - locTs) < 120_000
-      );
+        );
+      });
       return !duplicateServer;
     });
     return [...serverNewsArticles, ...mergedLocal].sort(
@@ -438,6 +449,7 @@ export function useLeaguesDomain({
       }));
 
       addNewsArticle({
+        userId: user.id,
         title: user.teamName || createdLeague.name,
         summary: `${user.name} · A fondat liga ${createdLeague.name}`,
         content: '',
@@ -511,6 +523,7 @@ export function useLeaguesDomain({
       }
 
       addNewsArticle({
+        userId: user.id,
         title: user.teamName,
         summary: `${user.name} · A intrat în ligă`,
         content: '',
@@ -568,6 +581,7 @@ export function useLeaguesDomain({
       setPendingLeagueRequests((prev) => prev.filter((r) => r.id !== requestId));
 
       addNewsArticle({
+        userId: targetReq.userId,
         title: targetReq.teamName,
         summary: `${targetReq.userName} · A intrat în ligă`,
         content: '',

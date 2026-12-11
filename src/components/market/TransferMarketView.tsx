@@ -69,6 +69,14 @@ export const TransferMarketView: React.FC = () => {
   const [minAskingPrice, setMinAskingPrice] = useState<number>(1000000);
   const [isSubmittingListing, setIsSubmittingListing] = useState(false);
   const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Overdraft Warning Confirmation Modal State
   const [overdraftPrompt, setOverdraftPrompt] = useState<{
@@ -157,20 +165,34 @@ export const TransferMarketView: React.FC = () => {
     if (listingTypeFilter === 'MEMBERS' && item.isLeagueListing) return false;
 
     return true;
+  }).sort((a, b) => {
+    const aHasExp = typeof a.expiresAt === 'number' && a.expiresAt > 0;
+    const bHasExp = typeof b.expiresAt === 'number' && b.expiresAt > 0;
+    if (aHasExp && bHasExp) return (a.expiresAt as number) - (b.expiresAt as number);
+    if (aHasExp && !bHasExp) return -1;
+    if (!aHasExp && bHasExp) return 1;
+    return 0;
   });
 
-  // Calculate expiration display in hours for league listings
-  const formatExpiryHours = (expiresAt: number | null): string => {
-    if (!expiresAt) return 'Permanent (până la revocare)';
-    const remainingMs = expiresAt - Date.now();
-    if (remainingMs <= 0) return 'Expiră în curând';
+  // Calculate expiration display (minutes in red for the last hour)
+  const getExpiryDisplay = (
+    expiresAt: number | null,
+    currentNowMs: number
+  ): { text: string; isLastHour: boolean } => {
+    if (!expiresAt) return { text: 'Permanent (până la revocare)', isLastHour: false };
+    const remainingMs = expiresAt - currentNowMs;
+    if (remainingMs <= 0) return { text: 'Expiră în curând', isLastHour: true };
+    if (remainingMs < 60 * 60 * 1000) {
+      const mins = Math.max(1, Math.ceil(remainingMs / 60_000));
+      return { text: `${mins} min rămase`, isLastHour: true };
+    }
     const totalHours = Math.ceil(remainingMs / (1000 * 60 * 60));
     if (totalHours >= 24) {
       const days = Math.floor(totalHours / 24);
       const remHours = totalHours % 24;
-      return `${totalHours}h rămase (${days}z ${remHours}h)`;
+      return { text: `${totalHours}h rămase (${days}z ${remHours}h)`, isLastHour: false };
     }
-    return `${totalHours}h rămase`;
+    return { text: `${totalHours}h rămase`, isLastHour: false };
   };
 
   const handleBidSubmit = async (itemId: string, skipOverdraftConfirm = false) => {
@@ -546,10 +568,23 @@ export const TransferMarketView: React.FC = () => {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1 text-[11px] font-mono font-medium text-slate-400">
-                        <Clock className="w-3.5 h-3.5 text-slate-500" />
-                        <span>{formatExpiryHours(item.expiresAt)}</span>
-                      </div>
+                      {(() => {
+                        const expiry = getExpiryDisplay(item.expiresAt, nowMs);
+                        return (
+                          <div
+                            className={`flex items-center gap-1 text-[11px] font-mono ${
+                              expiry.isLastHour ? 'text-rose-400 font-bold' : 'text-slate-400 font-medium'
+                            }`}
+                          >
+                            <Clock
+                              className={`w-3.5 h-3.5 ${
+                                expiry.isLastHour ? 'text-rose-400' : 'text-slate-500'
+                              }`}
+                            />
+                            <span>{expiry.text}</span>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Player Preview Showcase: Poza 40% stânga + detalii fotbalist dreapta */}
