@@ -49,7 +49,8 @@ export const SCORING_RULES = {
   MATCH_LOST: -15,
   MATCH_DRAW: 5,
   STARTER: 5,
-  SUBSTITUTE_IN: 3,
+  SUBSTITUTE_IN: 1,
+  SUBSTITUTE_OUT: -1,
   POINTS_PER_10_MIN: 1,
   TEAM_GOAL_SCORED: 5,
   TEAM_GOAL_CONCEDED: -5,
@@ -371,4 +372,102 @@ export function calculateLivePointsFromSportmonksServer(
   }
 
   return points;
+}
+
+export function calculateContextualPointsServer(params: {
+  position?: ScoringPlayerPosition;
+  minutesPlayed: number;
+  isStarter: boolean;
+  wasSubstitutedOut?: boolean;
+  teamGoalsFor: number;
+  teamGoalsAgainst: number;
+  isFinished?: boolean;
+  teamGoalsScoredOnPitch?: number;
+  teamGoalsConcededOnPitch?: number;
+}): {
+  totalContextualPoints: number;
+  cleanSheetPoints: number;
+  starterBonus: number;
+  subOutPenalty: number;
+  minutesBonus: number;
+  matchResultBonus: number;
+  teamScoredPoints: number;
+  teamConcededPoints: number;
+  breakdown: string[];
+} {
+  const { position, minutesPlayed, isStarter, teamGoalsFor, teamGoalsAgainst } = params;
+  if (!minutesPlayed || minutesPlayed <= 0) {
+    return {
+      totalContextualPoints: 0,
+      cleanSheetPoints: 0,
+      starterBonus: 0,
+      subOutPenalty: 0,
+      minutesBonus: 0,
+      matchResultBonus: 0,
+      teamScoredPoints: 0,
+      teamConcededPoints: 0,
+      breakdown: [],
+    };
+  }
+  let totalContextualPoints = 0;
+  const breakdown: string[] = [];
+
+  let starterBonus = 0;
+  if (minutesPlayed > 0) {
+    starterBonus = isStarter ? SCORING_RULES.STARTER : SCORING_RULES.SUBSTITUTE_IN;
+    totalContextualPoints += starterBonus;
+    breakdown.push(
+      isStarter ? `Titular (+${starterBonus}p)` : `Intrat de pe bancă (+${starterBonus}p)`
+    );
+  }
+
+  let subOutPenalty = 0;
+  if (minutesPlayed > 0 && params.wasSubstitutedOut === true) {
+    subOutPenalty = SCORING_RULES.SUBSTITUTE_OUT;
+    totalContextualPoints += subOutPenalty;
+    breakdown.push(`A părăsit terenul (${subOutPenalty}p)`);
+  }
+
+  const teamScoredCount = params.teamGoalsScoredOnPitch ?? (minutesPlayed > 0 ? teamGoalsFor : 0);
+  const teamConcededCount = params.teamGoalsConcededOnPitch ?? (minutesPlayed > 0 ? teamGoalsAgainst : 0);
+
+  const teamScoredPoints = teamScoredCount * SCORING_RULES.TEAM_GOAL_SCORED;
+  const teamConcededPoints = teamConcededCount * SCORING_RULES.TEAM_GOAL_CONCEDED;
+
+  if (teamScoredPoints > 0) totalContextualPoints += teamScoredPoints;
+  if (teamConcededPoints < 0) totalContextualPoints += teamConcededPoints;
+
+  let minutesBonus = 0;
+  let cleanSheetPoints = 0;
+  let matchResultBonus = 0;
+
+  if (params.isFinished) {
+    minutesBonus = Math.floor(minutesPlayed / 10);
+    if (minutesBonus > 0) totalContextualPoints += minutesBonus;
+
+    if (teamGoalsAgainst === 0 && minutesPlayed >= 60) {
+      if (position === 'GK') cleanSheetPoints = SCORING_RULES.CLEAN_SHEET_GK;
+      else if (position === 'DEF') cleanSheetPoints = SCORING_RULES.CLEAN_SHEET_DEF;
+      totalContextualPoints += cleanSheetPoints;
+    }
+
+    if (minutesPlayed > 0) {
+      if (teamGoalsFor > teamGoalsAgainst) matchResultBonus = SCORING_RULES.MATCH_WON;
+      else if (teamGoalsFor === teamGoalsAgainst) matchResultBonus = SCORING_RULES.MATCH_DRAW;
+      else matchResultBonus = SCORING_RULES.MATCH_LOST;
+      totalContextualPoints += matchResultBonus;
+    }
+  }
+
+  return {
+    totalContextualPoints,
+    cleanSheetPoints,
+    starterBonus,
+    subOutPenalty,
+    minutesBonus,
+    matchResultBonus,
+    teamScoredPoints,
+    teamConcededPoints,
+    breakdown,
+  };
 }

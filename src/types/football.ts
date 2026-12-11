@@ -307,6 +307,8 @@ export type MatchEventType =
   | 'clean_sheet_bonus'
   | 'starter_bonus'
   | 'substitute_in_bonus'
+  | 'sub_in'
+  | 'sub_out'
   | 'match_won'
   | 'match_lost'
   | 'match_draw'

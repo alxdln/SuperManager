@@ -12,6 +12,7 @@ import {
 } from '../src/utils/scoringEngine.ts';
 import {
   calculateLivePointsFromSportmonksServer,
+  calculateContextualPointsServer,
   computeUpdatedActionTimeline,
   SPORTMONKS_OWN_GOAL_TYPE_ID as SERVER_OWN_GOAL_TYPE_ID,
 } from '../functions/src/sportmonksScoring.ts';
@@ -89,19 +90,64 @@ describe('SuperManager Scoring Engine Tests', () => {
       assert.equal(result.matchResultBonus, 15); // Win (+15p)
     });
 
-    it('should award substitute bonus when entering from bench', () => {
+    it('should award substitute bonus (+1p) when entering from bench', () => {
       const result = calculateContextualPoints({
         position: 'FWD',
-        minutesPlayed: 25,
+        minutesPlayed: 20,
         isStarter: false,
         teamGoalsFor: 1,
         teamGoalsAgainst: 1,
         isFinished: true,
       });
 
-      assert.equal(result.starterBonus, 3); // substitute bonus = +3p
-      assert.equal(result.minutesBonus, 2); // Math.floor(25 / 10) = 2p
+      assert.equal(result.starterBonus, 1); // substitute bonus = +1p
+      assert.equal(result.subOutPenalty, 0);
+      assert.equal(result.minutesBonus, 2); // Math.floor(20 / 10) = 2p
       assert.equal(result.matchResultBonus, 5); // Draw (+5p)
+
+      const serverResult = calculateContextualPointsServer({
+        position: 'FWD',
+        minutesPlayed: 20,
+        isStarter: false,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 1,
+        isFinished: true,
+      });
+      assert.equal(serverResult.starterBonus, 1);
+      assert.equal(serverResult.subOutPenalty, 0);
+      assert.equal(serverResult.totalContextualPoints, result.totalContextualPoints);
+    });
+
+    it('should apply -1p penalty when a starter is substituted out (client & server parity)', () => {
+      const result = calculateContextualPoints({
+        position: 'MID',
+        minutesPlayed: 70,
+        isStarter: true,
+        wasSubstitutedOut: true,
+        teamGoalsFor: 2,
+        teamGoalsAgainst: 0,
+        isFinished: true,
+      });
+
+      assert.equal(result.starterBonus, 5);
+      assert.equal(result.subOutPenalty, -1);
+      assert.equal(result.minutesBonus, 7);
+      assert.equal(result.matchResultBonus, 15);
+      // 5 (titular) - 1 (schimbat) + 10 (2 goluri echipa) + 7 (70') + 15 (victorie) = 36p
+      assert.equal(result.totalContextualPoints, 36);
+
+      const serverResult = calculateContextualPointsServer({
+        position: 'MID',
+        minutesPlayed: 70,
+        isStarter: true,
+        wasSubstitutedOut: true,
+        teamGoalsFor: 2,
+        teamGoalsAgainst: 0,
+        isFinished: true,
+      });
+      assert.equal(serverResult.starterBonus, 5);
+      assert.equal(serverResult.subOutPenalty, -1);
+      assert.equal(serverResult.totalContextualPoints, 36);
     });
 
     it('should award clean sheet bonus only to GK and DEF when conceded is 0 and >= 60 min', () => {
@@ -187,6 +233,7 @@ describe('SuperManager Scoring Engine Tests', () => {
               position,
               minutesPlayed: 0,
               isStarter,
+              wasSubstitutedOut: true,
               teamGoalsFor,
               teamGoalsAgainst,
               isFinished: true,
@@ -194,6 +241,7 @@ describe('SuperManager Scoring Engine Tests', () => {
             assert.equal(res.totalContextualPoints, 0);
             assert.equal(res.cleanSheetPoints, 0);
             assert.equal(res.starterBonus, 0);
+            assert.equal(res.subOutPenalty, 0);
             assert.equal(res.minutesBonus, 0);
             assert.equal(res.matchResultBonus, 0);
             assert.equal(res.teamScoredPoints, 0);

@@ -4,6 +4,7 @@ import { SUPERLIGA_CLUBS } from '../../data/superligaData';
 import {
   formatCurrency,
   LIVE_SCORING_CATEGORIES,
+  SCORING_RULES,
   SPORTMONKS_ACTION_POINTS,
   SPORTMONKS_ACTION_LABELS,
   SPORTMONKS_OWN_GOAL_TYPE_ID,
@@ -82,7 +83,9 @@ const RO_EVENT_TITLES: Record<string, string> = {
   high_claim: 'Centrare Reținută',
   clean_sheet_bonus: 'Poartă Intactă (Clean Sheet)',
   starter_bonus: 'Prezență Titular',
-  substitute_in_bonus: 'Intrat de pe Bancă',
+  substitute_in_bonus: 'Intrat de pe bancă',
+  sub_in: 'Intrat de pe bancă',
+  sub_out: 'A părăsit terenul (Schimbat)',
   minutes_bonus: 'Timp pe Teren (Minute Jucate)',
   match_won: 'Rezultat Pozitiv (Victorie)',
   match_draw: 'Rezultat Pozitiv (Egal)',
@@ -216,8 +219,8 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     [SPORTMONKS_OWN_GOAL_TYPE_ID]: 'own_goal',
   };
 
-  // Determinare statut real în meci (Titular vs Rezervă intrată de pe bancă)
-  const { isMatchStarter, subInMin, subOutMin, playerTeamId } = useMemo(() => {
+  // Determinare statut real în meci (Titular vs Rezervă intrată de pe bancă + Schimbat)
+  const { isMatchStarter, subInMin, subOutMin, wasSubbedOut, playerTeamId } = useMemo(() => {
     const realEventsFromApi = activeSmMatch?.events || matchFixture?.events || [];
     const playerLineupEntry = activeSmMatch?.lineups?.find((l: any) =>
       (smId && l.player_id === smId) ||
@@ -255,6 +258,13 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       }
     });
 
+    if (detectedSubInMin === null && typeof smData?.subInMinute === 'number' && smData.subInMinute > 0) {
+      detectedSubInMin = smData.subInMinute;
+    }
+    if (detectedSubOutMin === 999 && typeof smData?.subOutMinute === 'number' && smData.subOutMinute > 0) {
+      detectedSubOutMin = smData.subOutMinute;
+    }
+
     let realStarter = true;
     if (playerLineupEntry) {
       if (playerLineupEntry.formation_position !== undefined && playerLineupEntry.formation_position !== null) {
@@ -266,7 +276,10 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     if (detectedSubInMin !== null) {
       realStarter = false;
     }
-    if (smData?.contextual?.starterBonus === 3) {
+    if (
+      smData?.isStarter === false ||
+      smData?.contextual?.starterBonus === SCORING_RULES.SUBSTITUTE_IN
+    ) {
       realStarter = false;
     }
 
@@ -284,13 +297,19 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       }
     }
 
+    const hasSubOutFlag =
+      detectedSubOutMin < 999 ||
+      Boolean(smData?.wasSubstitutedOut) ||
+      (smData?.contextual?.subOutPenalty ?? 0) < 0;
+
     return {
       isMatchStarter: realStarter,
       subInMin: effectiveSubIn,
       subOutMin: detectedSubOutMin,
+      wasSubbedOut: hasSubOutFlag,
       playerTeamId: teamId,
     };
-  }, [activeSmMatch, matchFixture, smId, player.name, player.lastName, player.clubId, smData?.contextual?.starterBonus, smData?.minutes, liveMinute]);
+  }, [activeSmMatch, matchFixture, smId, player.name, player.lastName, player.clubId, smData?.isStarter, smData?.wasSubstitutedOut, smData?.subInMinute, smData?.subOutMinute, smData?.contextual?.starterBonus, smData?.contextual?.subOutPenalty, smData?.minutes, liveMinute]);
 
   // Generare cronologică acțiuni individuale din Sportmonks (actionTimeline pe server cu minut real + evenimente oficiale)
   const smGeneratedEvents: MatchLiveEvent[] = useMemo(() => {
@@ -712,36 +731,62 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       }
     }
 
-    // 3. Bonus de prezență (Titular vs Intrat de pe bancă)
+    // 3. Bonus de prezență (Titular +5p vs Intrat de pe bancă +1p) + Schimbat (-1p)
+    const playedAnyMinutes = (smData.minutes ?? 0) > 0 || (smData.contextual?.starterBonus ?? 0) > 0;
+    if (playedAnyMinutes) {
+      const ctx = smData.contextual;
+      if (isMatchStarter && (ctx?.starterBonus ?? 0) > 0) {
+        evs.push({
+          id: `sm_ev_ctx_starter_${player.id}`,
+          minute: 1,
+          type: 'starter_bonus',
+          title: 'Prezență Titular',
+          playerId: player.id,
+          playerName: player.name,
+          clubId: player.clubId,
+          pointsChange: ctx.starterBonus,
+          description: 'Prezență Titular',
+        });
+      } else if (!isMatchStarter) {
+        const subInPts = ctx?.starterBonus || SCORING_RULES.SUBSTITUTE_IN;
+        evs.push({
+          id: `sm_ev_ctx_sub_${player.id}`,
+          minute: subInMin,
+          type: 'sub_in',
+          title: 'Intrat de pe bancă',
+          playerId: player.id,
+          playerName: player.name,
+          clubId: player.clubId,
+          pointsChange: subInPts,
+          description: 'Intrat de pe bancă',
+        });
+      }
+
+      if (wasSubbedOut) {
+        const exitMinute =
+          subOutMin < 999
+            ? subOutMin
+            : Math.max(1, Math.round(smData.subOutMinute || smData.minutes || liveMinute || 90));
+        const subOutPts =
+          typeof ctx?.subOutPenalty === 'number' && ctx.subOutPenalty !== 0
+            ? ctx.subOutPenalty
+            : SCORING_RULES.SUBSTITUTE_OUT;
+        evs.push({
+          id: `sm_ev_ctx_sub_out_${player.id}`,
+          minute: exitMinute,
+          type: 'sub_out',
+          title: 'A părăsit terenul (Schimbat)',
+          playerId: player.id,
+          playerName: player.name,
+          clubId: player.clubId,
+          pointsChange: subOutPts,
+          description: 'A părăsit terenul (Schimbat)',
+        });
+      }
+    }
+
     if (smData.contextual) {
       const ctx = smData.contextual;
-      if (ctx.starterBonus > 0) {
-        if (isMatchStarter) {
-          evs.push({
-            id: `sm_ev_ctx_starter_${player.id}`,
-            minute: 1,
-            type: 'starter_bonus',
-            title: 'Prezență Titular',
-            playerId: player.id,
-            playerName: player.name,
-            clubId: player.clubId,
-            pointsChange: ctx.starterBonus,
-            description: 'Prezență Titular',
-          });
-        } else {
-          evs.push({
-            id: `sm_ev_ctx_sub_${player.id}`,
-            minute: subInMin,
-            type: 'substitute_in_bonus',
-            title: 'Intrat de pe Bancă',
-            playerId: player.id,
-            playerName: player.name,
-            clubId: player.clubId,
-            pointsChange: ctx.starterBonus,
-            description: 'Intrat de pe Bancă',
-          });
-        }
-      }
 
       // 4. Bonusuri de FINAL de meci (minute jucate, victorie/înfrângere, clean sheet)
       // Conform cerinței: se afișează DOAR după terminarea meciului (FT / isMatchFinished) și sunt poziționate SUS DE TOT (minut 999)!
@@ -796,7 +841,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     }
 
     return evs;
-  }, [smData, player.id, player.name, player.lastName, player.clubId, isMatchStarter, subInMin, subOutMin, playerTeamId, liveMinute, isMatchFinished, activeSmMatch?.events, matchFixture?.events, smId]);
+  }, [smData, player.id, player.name, player.lastName, player.clubId, isMatchStarter, subInMin, subOutMin, wasSubbedOut, playerTeamId, liveMinute, isMatchFinished, activeSmMatch?.events, matchFixture?.events, smId]);
 
   const rawPlayerEvents = useMemo(() => {
     if (playerDemoEvents.length > 0) {
@@ -901,7 +946,10 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       case 'team_goal_scored': return '⚽';
       case 'team_goal_conceded': return '💔';
       case 'starter_bonus': return '⭐';
-      case 'substitute_in_bonus': return '🔄';
+      case 'substitute_in_bonus':
+      case 'sub_in':
+      case 'sub_out':
+        return '🔄';
       case 'minutes_bonus': return '⏱️';
 
       default: return '⚡';

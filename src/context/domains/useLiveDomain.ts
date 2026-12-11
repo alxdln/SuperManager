@@ -90,6 +90,10 @@ export function useLiveDomain({
       number,
       {
         minutes: number;
+        isStarter?: boolean;
+        wasSubstitutedOut?: boolean;
+        subInMinute?: number | null;
+        subOutMinute?: number | null;
         details: any[];
         actionTimeline?: GranularActionEntry[];
         contextual?: any;
@@ -102,6 +106,10 @@ export function useLiveDomain({
       number,
       {
         minutes: number;
+        isStarter?: boolean;
+        wasSubstitutedOut?: boolean;
+        subInMinute?: number | null;
+        subOutMinute?: number | null;
         details: any[];
         actionTimeline?: GranularActionEntry[];
         contextual?: any;
@@ -237,6 +245,10 @@ export function useLiveDomain({
         number,
         {
           minutes: number;
+          isStarter?: boolean;
+          wasSubstitutedOut?: boolean;
+          subInMinute?: number | null;
+          subOutMinute?: number | null;
           details: any[];
           actionTimeline?: GranularActionEntry[];
           contextual?: any;
@@ -280,6 +292,9 @@ export function useLiveDomain({
                 const entry = rawEntry as {
                   minutes?: number;
                   isStarter?: boolean;
+                  wasSubstitutedOut?: boolean;
+                  subInMinute?: number | null;
+                  subOutMinute?: number | null;
                   details?: any[];
                   actionTimeline?: GranularActionEntry[];
                   teamId?: number | string | null;
@@ -290,6 +305,9 @@ export function useLiveDomain({
                   : undefined;
                 const minutes = typeof entry.minutes === 'number' ? entry.minutes : 0;
                 const isStarter = Boolean(entry.isStarter);
+                const wasSubstitutedOut = Boolean(entry.wasSubstitutedOut);
+                const subInMinute = typeof entry.subInMinute === 'number' ? entry.subInMinute : null;
+                const subOutMinute = typeof entry.subOutMinute === 'number' ? entry.subOutMinute : null;
                 const knownPlayer = playerBySmId.get(smId);
                 const isHome = knownPlayer ? knownPlayer.clubId === f.homeClubId : true;
                 const teamGoalsFor = isHome ? Number(f.homeScore) || 0 : Number(f.awayScore) || 0;
@@ -299,6 +317,7 @@ export function useLiveDomain({
                   position: knownPlayer?.position,
                   minutesPlayed: minutes,
                   isStarter,
+                  wasSubstitutedOut,
                   teamGoalsFor,
                   teamGoalsAgainst,
                   isFinished: true,
@@ -311,6 +330,10 @@ export function useLiveDomain({
 
                 nextDetails.set(smId, {
                   minutes,
+                  isStarter,
+                  wasSubstitutedOut,
+                  subInMinute,
+                  subOutMinute,
                   details,
                   ...(actionTimeline ? { actionTimeline } : {}),
                   contextual,

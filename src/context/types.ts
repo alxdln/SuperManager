@@ -178,6 +178,10 @@ export interface FantasyContextType {
     number,
     {
       minutes: number;
+      isStarter?: boolean;
+      wasSubstitutedOut?: boolean;
+      subInMinute?: number | null;
+      subOutMinute?: number | null;
       details: any[];
       actionTimeline?: GranularActionEntry[];
       contextual?: any;

@@ -56,7 +56,8 @@ export const SCORING_RULES = {
   MATCH_LOST: -15,             // meci pierdut -15p
   MATCH_DRAW: 5,               // meci egal +5p
   STARTER: 5,                  // titular +5p
-  SUBSTITUTE_IN: 3,            // intrat de pe banca +3p
+  SUBSTITUTE_IN: 1,            // intrat de pe banca +1p
+  SUBSTITUTE_OUT: -1,          // schimbat / a parasit terenul -1p
   POINTS_PER_10_MIN: 1,        // minute jucate +(1p pentru fiecare 10 min jucate)
   TEAM_GOAL_SCORED: 5,         // gol marcat de echipa +5p (in timp real cand e pe teren)
   TEAM_GOAL_CONCEDED: -5,      // gol primit de echipa -5p (in timp real cand e pe teren)
@@ -162,7 +163,10 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
     case 'starter_bonus':
       return SCORING_RULES.STARTER;
     case 'substitute_in_bonus':
+    case 'sub_in':
       return SCORING_RULES.SUBSTITUTE_IN;
+    case 'sub_out':
+      return SCORING_RULES.SUBSTITUTE_OUT;
     case 'minutes_bonus':
       return SCORING_RULES.POINTS_PER_10_MIN;
     case 'team_goal_scored':
@@ -255,7 +259,8 @@ export const LIVE_SCORING_CATEGORIES: ScoringRuleCategory[] = [
       { label: 'Poartă intactă (Clean Sheet FUN)', points: '+15p', type: 'pos' },
       { label: 'Meci terminat la egalitate', points: '+5p', type: 'pos' },
       { label: 'Titular în meci', points: '+5p', type: 'pos' },
-      { label: 'Intrat de pe bancă', points: '+3p', type: 'pos' },
+      { label: 'Intrat de pe bancă', points: '+1p', type: 'pos' },
+      { label: 'Schimbat / A părăsit terenul', points: '-1p', type: 'neg' },
       { label: 'Minute jucate (+1p / 10 min)', points: '+1p', type: 'pos' },
       { label: 'Gol primit de echipă', points: '-5p', type: 'neg' },
       { label: 'Meci pierdut', points: '-15p', type: 'neg' },
@@ -526,6 +531,7 @@ export interface ContextualMatchParams {
   position?: PlayerPosition;
   minutesPlayed: number;
   isStarter: boolean;
+  wasSubstitutedOut?: boolean;
   teamGoalsFor: number;
   teamGoalsAgainst: number;
   isFinished?: boolean;
@@ -536,7 +542,8 @@ export interface ContextualMatchParams {
 /**
  * Calculează punctele contextuale de meci:
  * - Gol marcat de echipă (+5p) & Gol primit de echipă (-5p) - în timp real dacă jucătorul este pe teren
- * - Titular (+5p) vs Intrat de pe bancă (+3p)
+ * - Titular (+5p) vs Intrat de pe bancă (+1p)
+ * - Schimbat / A părăsit terenul (-1p)
  * - Minute jucate (+1p la fiecare 10 min) - acordat la final
  * - Clean Sheet (+30p GK, +15p DEF dacă goluri primite = 0 și minute jucate >= 60) - acordat la final
  * - Rezultat meci (Victorie: +15p | Egal: +5p | Înfrângere: -15p) - acordat la final
@@ -545,6 +552,7 @@ export function calculateContextualPoints(params: ContextualMatchParams): {
   totalContextualPoints: number;
   cleanSheetPoints: number;
   starterBonus: number;
+  subOutPenalty: number;
   minutesBonus: number;
   matchResultBonus: number;
   teamScoredPoints: number;
@@ -559,6 +567,7 @@ export function calculateContextualPoints(params: ContextualMatchParams): {
       totalContextualPoints: 0,
       cleanSheetPoints: 0,
       starterBonus: 0,
+      subOutPenalty: 0,
       minutesBonus: 0,
       matchResultBonus: 0,
       teamScoredPoints: 0,
@@ -571,17 +580,24 @@ export function calculateContextualPoints(params: ContextualMatchParams): {
   let totalContextualPoints = 0;
   const breakdown: string[] = [];
 
-  // 1. Prezență: Titular vs Rezervă (dacă a bifat minute în meci)
+  // 1. Prezență: Titular (+5p) vs Intrat de pe bancă (+1p) + Schimbat (-1p)
   let starterBonus = 0;
   if (minutesPlayed > 0) {
     if (isStarter) {
       starterBonus = SCORING_RULES.STARTER; // +5p
       breakdown.push(`Titular (+${starterBonus}p)`);
     } else {
-      starterBonus = SCORING_RULES.SUBSTITUTE_IN; // +3p
+      starterBonus = SCORING_RULES.SUBSTITUTE_IN; // +1p
       breakdown.push(`Intrat de pe bancă (+${starterBonus}p)`);
     }
     totalContextualPoints += starterBonus;
+  }
+
+  let subOutPenalty = 0;
+  if (minutesPlayed > 0 && params.wasSubstitutedOut === true) {
+    subOutPenalty = SCORING_RULES.SUBSTITUTE_OUT; // -1p
+    totalContextualPoints += subOutPenalty;
+    breakdown.push(`A părăsit terenul (${subOutPenalty}p)`);
   }
 
   // 2. Goluri marcate (+5p) și primite (-5p) de echipă în timp real (pentru minutele când jucătorul a fost pe teren)
@@ -645,6 +661,7 @@ export function calculateContextualPoints(params: ContextualMatchParams): {
     totalContextualPoints,
     cleanSheetPoints,
     starterBonus,
+    subOutPenalty,
     minutesBonus,
     matchResultBonus,
     teamScoredPoints,

@@ -2471,18 +2471,18 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       const starterCustomSnap = await getDoc(doc(clientDb, 'custom_players', 'p_part_starter'));
       assert.equal(starterCustomSnap.exists(), false);
 
-      // Rezerva intrata 30': +3p rezerva +3p minute +15p victorie +5p gol echipa = 26p
-      assert.equal(finRes.data.finalizedPlayerPoints['p_part_sub_in'], 26);
+      // Rezerva intrata 30': +1p rezerva +3p minute +15p victorie +5p gol echipa = 24p
+      assert.equal(finRes.data.finalizedPlayerPoints['p_part_sub_in'], 24);
       const subInSnap = await getDoc(doc(clientDb, 'all_players', 'p_part_sub_in'));
-      assert.equal(subInSnap.data()?.lastMatchDetails?.contextualPoints?.starter, 3);
+      assert.equal(subInSnap.data()?.lastMatchDetails?.contextualPoints?.starter, 1);
       assert.equal(subInSnap.data()?.lastMatchDetails?.detailedStats, undefined);
 
-      // Jucatorul fara formation_position + type_id=12 intrat 20': NU e titular (+3p, NU +5p)
-      // +3p rezerva +2p (20 min) -15p infrangere -5p gol primit = -15p
-      assert.equal(finRes.data.finalizedPlayerPoints['p_part_no_form'], -15);
+      // Jucatorul fara formation_position + type_id=12 intrat 20': NU e titular (+1p, NU +5p)
+      // +1p rezerva +2p (20 min) -15p infrangere -5p gol primit = -17p
+      assert.equal(finRes.data.finalizedPlayerPoints['p_part_no_form'], -17);
       const noFormSnap = await getDoc(doc(clientDb, 'all_players', 'p_part_no_form'));
       assert.equal(noFormSnap.data()?.lastMatchDetails?.isStarter, false);
-      assert.equal(noFormSnap.data()?.lastMatchDetails?.contextualPoints?.starter, 3);
+      assert.equal(noFormSnap.data()?.lastMatchDetails?.contextualPoints?.starter, 1);
 
       // Jucatorul cu pointsMatchday=50 vechi si 0 actiuni in acest meci NU ia cele 50p:
       // +5p titular +9p (90 min) +15p victorie +5p gol echipa = 34p
@@ -6456,6 +6456,184 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
         liveCurrentSnap.data()?.playerDetails?.[smIdKey]?.actionTimeline,
         expectedTimeline
       );
+    });
+
+    it('POZITIV: schimbari +1p intrat de pe banca si -1p titular schimbat (live + finalizare FT)', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const pass = 'Parola123!';
+      const adminTag = `sub_rules_${Date.now()}`;
+      const adminCred = await createUserWithEmailAndPassword(
+        clientAuth,
+        `${adminTag}@supermanager.ro`,
+        pass
+      );
+      await adminDb.collection('admins').doc(adminCred.user.uid).set({
+        role: 'admin',
+        createdAt: new Date().toISOString(),
+      });
+
+      const subFixNumId = 997788;
+      const subFixId = String(subFixNumId);
+      const starterSm = 771001;
+      const reserveSm = 771002;
+      const starterPlayerId = `${adminTag}_sub_out_starter`;
+      const reservePlayerId = `${adminTag}_sub_in_reserve`;
+      const gw = 22;
+
+      await adminDb.collection('app_settings').doc('season').set({ currentGameweek: gw }, { merge: true });
+      await adminDb.collection('fixture_player_stats').doc(subFixId).delete();
+
+      await adminDb.collection('all_players').doc(starterPlayerId).set({
+        id: starterPlayerId,
+        name: 'Titular Schimbat',
+        clubId: 'fcsb',
+        position: 'MID',
+        sportmonksId: starterSm,
+        pointsTotal: 0,
+        pointsMatchday: 0,
+      });
+      await adminDb.collection('all_players').doc(reservePlayerId).set({
+        id: reservePlayerId,
+        name: 'Rezerva Intrata',
+        clubId: 'fcsb',
+        position: 'FWD',
+        sportmonksId: reserveSm,
+        pointsTotal: 0,
+        pointsMatchday: 0,
+      });
+
+      const subEvent = {
+        id: 8801,
+        type_id: 18,
+        minute: 70,
+        player_id: reserveSm,
+        related_player_id: starterSm,
+      };
+
+      const refreshFn = httpsCallable<any, any>(clientFunctions, 'refreshLiveMatches');
+      const liveRes = await refreshFn({
+        source: 'emulator_sub_rules_live',
+        mockMatches: [
+          {
+            id: subFixNumId,
+            league_id: 474,
+            state: { developer_name: 'INPLAY_2ND_HALF', short_name: '2H' },
+            periods: [{ ticking: true, minutes: 76 }],
+            participants: [
+              { id: 501, name: 'FCSB', meta: { location: 'home' } },
+              { id: 502, name: 'CFR 1907 Cluj', meta: { location: 'away' } },
+            ],
+            scores: [
+              { description: 'CURRENT', score: { participant: 'home', goals: 1 } },
+              { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+            ],
+            events: [subEvent],
+            lineups: [
+              {
+                player_id: starterSm,
+                team_id: 501,
+                type_id: 11,
+                position: 'MID',
+                details: [{ type_id: 119, value: 70 }],
+              },
+              {
+                player_id: reserveSm,
+                team_id: 501,
+                type_id: 12,
+                position: 'FWD',
+                details: [{ type_id: 119, value: 6 }],
+              },
+            ],
+          },
+        ],
+      });
+      assert.equal(liveRes.data.success, true);
+
+      // Live:
+      // Titular schimbat: +5 (titular) - 1 (schimbat) + 5 (gol echipa) = 9p
+      // Rezerva intrata: +1 (sub in) + 5 (gol echipa) = 6p
+      assert.equal(liveRes.data.scores[String(starterSm)], 9);
+      assert.equal(liveRes.data.scores[String(reserveSm)], 6);
+
+      const statsSnap = await adminDb.collection('fixture_player_stats').doc(subFixId).get();
+      assert.equal(statsSnap.exists, true);
+      assert.equal(statsSnap.data()?.players?.[String(starterSm)]?.wasSubstitutedOut, true);
+      assert.equal(statsSnap.data()?.players?.[String(starterSm)]?.subOutMinute, 70);
+      assert.equal(statsSnap.data()?.players?.[String(reserveSm)]?.wasSubstitutedOut, false);
+      assert.equal(statsSnap.data()?.players?.[String(reserveSm)]?.subInMinute, 70);
+
+      const liveCurrentSnap = await adminDb.collection('live_matches').doc('current').get();
+      assert.equal(
+        liveCurrentSnap.data()?.playerDetails?.[String(starterSm)]?.contextual?.subOutPenalty,
+        -1
+      );
+      assert.equal(liveCurrentSnap.data()?.playerDetails?.[String(starterSm)]?.subOutMinute, 70);
+      assert.equal(
+        liveCurrentSnap.data()?.playerDetails?.[String(reserveSm)]?.contextual?.starterBonus,
+        1
+      );
+      assert.equal(liveCurrentSnap.data()?.playerDetails?.[String(reserveSm)]?.subInMinute, 70);
+
+      // Finalizare FT pe baza aceluiasi meci cu type_id: 18
+      const finalizeFn = httpsCallable<any, any>(clientFunctions, 'finalizeMatchdayScores');
+      const finRes = await finalizeFn({
+        fixtureId: subFixId,
+        gameweek: gw,
+        homeClubId: 'fcsb',
+        awayClubId: 'cfr',
+        homeScore: 1,
+        awayScore: 0,
+        mockFixture: {
+          id: subFixNumId,
+          league_id: 474,
+          state: { state: 'FT', short_name: 'FT', developer_name: 'FT' },
+          participants: [
+            { id: 501, name: 'FCSB', meta: { location: 'home' } },
+            { id: 502, name: 'CFR 1907 Cluj', meta: { location: 'away' } },
+          ],
+          scores: [
+            { description: 'CURRENT', score: { participant: 'home', goals: 1 } },
+            { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+          ],
+          events: [subEvent],
+          lineups: [
+            {
+              player_id: starterSm,
+              team_id: 501,
+              type_id: 11,
+              position: 'MID',
+              details: [{ type_id: 119, value: 70 }],
+            },
+            {
+              player_id: reserveSm,
+              team_id: 501,
+              type_id: 12,
+              position: 'FWD',
+              details: [{ type_id: 119, value: 20 }],
+            },
+          ],
+        },
+      });
+      assert.equal(finRes.data.success, true);
+
+      // Titular schimbat la FT: +5 (titular) - 1 (schimbat) + 7 (70') + 15 (victorie) + 5 (gol echipa) = 31p
+      // Rezerva intrata la FT: +1 (sub in) + 2 (20') + 15 (victorie) + 5 (gol echipa) = 23p
+      assert.equal(finRes.data.finalizedPlayerPoints[starterPlayerId], 31);
+      assert.equal(finRes.data.finalizedPlayerPoints[reservePlayerId], 23);
+
+      const starterDoc = await adminDb.collection('all_players').doc(starterPlayerId).get();
+      assert.equal(starterDoc.data()?.lastMatchDetails?.wasSubstitutedOut, true);
+      assert.equal(starterDoc.data()?.lastMatchDetails?.contextualPoints?.subOut, -1);
+      assert.equal(starterDoc.data()?.lastMatchDetails?.points, 31);
+
+      const reserveDoc = await adminDb.collection('all_players').doc(reservePlayerId).get();
+      assert.equal(reserveDoc.data()?.lastMatchDetails?.contextualPoints?.starter, 1);
+      assert.equal(reserveDoc.data()?.lastMatchDetails?.points, 23);
     });
   });
 });

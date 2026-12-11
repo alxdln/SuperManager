@@ -11,6 +11,7 @@ import {
   SPORTMONKS_ACTION_POINTS,
   extractDetailValue,
   calculateLivePointsFromSportmonksServer,
+  calculateContextualPointsServer,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
   type ScoringPlayerPosition,
@@ -22,6 +23,7 @@ export {
   SPORTMONKS_ACTION_POINTS,
   extractDetailValue,
   calculateLivePointsFromSportmonksServer,
+  calculateContextualPointsServer,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
 };
@@ -31,86 +33,6 @@ export const SPORTMONKS_API_TOKEN = defineSecret('SPORTMONKS_API_TOKEN');
 export const SUPERLIGA_ROMANIA_LEAGUE_ID = 474;
 
 type PlayerPosition = ScoringPlayerPosition;
-
-export function calculateContextualPointsServer(params: {
-  position?: PlayerPosition;
-  minutesPlayed: number;
-  isStarter: boolean;
-  teamGoalsFor: number;
-  teamGoalsAgainst: number;
-  isFinished?: boolean;
-  teamGoalsScoredOnPitch?: number;
-  teamGoalsConcededOnPitch?: number;
-}): {
-  totalContextualPoints: number;
-  cleanSheetPoints: number;
-  starterBonus: number;
-  minutesBonus: number;
-  matchResultBonus: number;
-  teamScoredPoints: number;
-  teamConcededPoints: number;
-} {
-  const { position, minutesPlayed, isStarter, teamGoalsFor, teamGoalsAgainst } = params;
-  if (!minutesPlayed || minutesPlayed <= 0) {
-    return {
-      totalContextualPoints: 0,
-      cleanSheetPoints: 0,
-      starterBonus: 0,
-      minutesBonus: 0,
-      matchResultBonus: 0,
-      teamScoredPoints: 0,
-      teamConcededPoints: 0,
-    };
-  }
-  let totalContextualPoints = 0;
-
-  let starterBonus = 0;
-  if (minutesPlayed > 0) {
-    starterBonus = isStarter ? SCORING_RULES.STARTER : SCORING_RULES.SUBSTITUTE_IN;
-    totalContextualPoints += starterBonus;
-  }
-
-  const teamScoredCount = params.teamGoalsScoredOnPitch ?? (minutesPlayed > 0 ? teamGoalsFor : 0);
-  const teamConcededCount = params.teamGoalsConcededOnPitch ?? (minutesPlayed > 0 ? teamGoalsAgainst : 0);
-
-  const teamScoredPoints = teamScoredCount * SCORING_RULES.TEAM_GOAL_SCORED;
-  const teamConcededPoints = teamConcededCount * SCORING_RULES.TEAM_GOAL_CONCEDED;
-
-  if (teamScoredPoints > 0) totalContextualPoints += teamScoredPoints;
-  if (teamConcededPoints < 0) totalContextualPoints += teamConcededPoints;
-
-  let minutesBonus = 0;
-  let cleanSheetPoints = 0;
-  let matchResultBonus = 0;
-
-  if (params.isFinished) {
-    minutesBonus = Math.floor(minutesPlayed / 10);
-    if (minutesBonus > 0) totalContextualPoints += minutesBonus;
-
-    if (teamGoalsAgainst === 0 && minutesPlayed >= 60) {
-      if (position === 'GK') cleanSheetPoints = SCORING_RULES.CLEAN_SHEET_GK;
-      else if (position === 'DEF') cleanSheetPoints = SCORING_RULES.CLEAN_SHEET_DEF;
-      totalContextualPoints += cleanSheetPoints;
-    }
-
-    if (minutesPlayed > 0) {
-      if (teamGoalsFor > teamGoalsAgainst) matchResultBonus = SCORING_RULES.MATCH_WON;
-      else if (teamGoalsFor === teamGoalsAgainst) matchResultBonus = SCORING_RULES.MATCH_DRAW;
-      else matchResultBonus = SCORING_RULES.MATCH_LOST;
-      totalContextualPoints += matchResultBonus;
-    }
-  }
-
-  return {
-    totalContextualPoints,
-    cleanSheetPoints,
-    starterBonus,
-    minutesBonus,
-    matchResultBonus,
-    teamScoredPoints,
-    teamConcededPoints,
-  };
-}
 
 function getSportmonksTokenSafe(): string {
   // În suita izolată de testare emulator (demo-supermanager-test), nu folosim tokenul real local din .secret.local
@@ -313,6 +235,9 @@ interface BuiltFixturePlayerStats {
     {
       minutes: number;
       isStarter: boolean;
+      wasSubstitutedOut?: boolean;
+      subInMinute?: number | null;
+      subOutMinute?: number | null;
       details: any[];
       teamId: number | string | null;
       actionTimeline?: GranularActionEntry[];
@@ -428,19 +353,33 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
     match?.participants?.find((p: any) => p.meta?.location === 'home')?.id ?? match?.homeTeamId;
 
   const ownGoalsBySmId = new Map<number, number>();
+  const subInMinuteByPlayerId = new Map<number, number>();
+  const subOutMinuteByPlayerId = new Map<number, number>();
   const rawEvents = Array.isArray(match?.events) ? match.events : [];
   for (const ev of rawEvents) {
-    if (!isOwnGoalEventServer(ev)) continue;
-    const pid = Number(ev?.player_id || ev?.sportmonksId);
-    if (Number.isFinite(pid) && pid > 0) {
-      ownGoalsBySmId.set(pid, (ownGoalsBySmId.get(pid) ?? 0) + 1);
+    if (isOwnGoalEventServer(ev)) {
+      const pid = Number(ev?.player_id || ev?.sportmonksId);
+      if (Number.isFinite(pid) && pid > 0) {
+        ownGoalsBySmId.set(pid, (ownGoalsBySmId.get(pid) ?? 0) + 1);
+      }
+    }
+    const evCode = String(
+      ev?.type?.code || ev?.type_code || ev?.type?.developer_name || ev?.type?.name || ''
+    ).toLowerCase();
+    const isSub = Number(ev?.type_id) === 18 || evCode.includes('sub');
+    if (isSub) {
+      const enteredId = Number(ev?.player_id);
+      if (Number.isFinite(enteredId) && enteredId > 0) {
+        subInMinuteByPlayerId.set(enteredId, Number(ev?.minute) || 1);
+      }
+      const relatedId = Number(ev?.related_player_id);
+      if (Number.isFinite(relatedId) && relatedId > 0) {
+        subOutMinuteByPlayerId.set(relatedId, Number(ev?.minute) || 90);
+      }
     }
   }
 
-  const players: Record<
-    string,
-    { minutes: number; isStarter: boolean; details: any[]; teamId: number | string | null }
-  > = {};
+  const players: BuiltFixturePlayerStats['players'] = {};
   const liveScores: Record<string, number> = {};
   const livePlayerDetails: Record<string, any> = {};
 
@@ -479,8 +418,16 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       minutesPlayed = 90;
     }
 
+    const subInMinute = subInMinuteByPlayerId.has(smPlayerId)
+      ? subInMinuteByPlayerId.get(smPlayerId)!
+      : null;
+    const subOutMinute = subOutMinuteByPlayerId.has(smPlayerId)
+      ? subOutMinuteByPlayerId.get(smPlayerId)!
+      : null;
+    const wasSubstitutedOut = subOutMinute !== null;
+
     // În timpul unui meci LIVE (!isFT și deja început), Sportmonks nu trimite întotdeauna type_id: 119 imediat;
-    // titularii (sau jucătorii cu acțiuni deja înregistrate) primesc minute provizorii >= 1
+    // titularii (sau jucătorii cu acțiuni deja înregistrate / intrați de pe bancă) primesc minute provizorii >= 1
     // pentru a nu forța actionPts = 0 și contextual = 0 pe live.
     // Dacă meciul este încă neînceput (NS/TBA/DELAYED/POSTP), păstrăm 0 minute și 0 puncte.
     if (isNotStarted) {
@@ -489,9 +436,12 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       !isFT &&
       typeof entry.minutesPlayed !== 'number' &&
       (!minDetail || minutesPlayed === 0) &&
-      (isStarter === true || details.length > 0)
+      (isStarter === true || details.length > 0 || subInMinute !== null)
     ) {
-      minutesPlayed = Math.max(1, resolvedMinute || 1);
+      minutesPlayed =
+        subInMinute !== null && !isStarter
+          ? Math.max(1, (resolvedMinute || subInMinute) - subInMinute + 1)
+          : Math.max(1, resolvedMinute || 1);
     }
 
     const isHome =
@@ -508,6 +458,7 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       position,
       minutesPlayed,
       isStarter,
+      wasSubstitutedOut,
       teamGoalsFor,
       teamGoalsAgainst,
       isFinished: isFT,
@@ -520,6 +471,9 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
     livePlayerDetails[smIdKey] = {
       minutes: minutesPlayed,
       isStarter,
+      wasSubstitutedOut,
+      subInMinute,
+      subOutMinute,
       fixtureId: fixtureId || null,
       teamId: entry.team_id ?? null,
       details,
@@ -535,6 +489,9 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
     players[smIdKey] = {
       minutes: minutesPlayed,
       isStarter,
+      wasSubstitutedOut,
+      subInMinute,
+      subOutMinute,
       details,
       teamId: entry.team_id ?? null,
     };
@@ -1576,6 +1533,7 @@ export interface FinalizeMatchPlayerInput {
   pointsMatchday?: number;
   minutesPlayed?: number;
   isStarter?: boolean;
+  wasSubstitutedOut?: boolean;
   actionPoints?: number;
   sportmonksDetails?: Array<{ type_id: number; data?: { value?: any }; value?: any }>;
   events?: Array<{ minute: number; description: string; points: number }>;
@@ -2063,6 +2021,7 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
 
         let minutesPlayed = 0;
         let isStarter = false;
+        let wasSubstitutedOut = false;
         let details: any[] = [];
         let explicitActionPoints: number | undefined = undefined;
 
@@ -2078,6 +2037,7 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
                 ? Math.max(0, Math.round(smEntry.minutes))
                 : 0;
             isStarter = Boolean(smEntry.isStarter);
+            wasSubstitutedOut = Boolean(smEntry.wasSubstitutedOut);
             details = Array.isArray(smEntry.details) ? smEntry.details : [];
           }
         } else {
@@ -2085,6 +2045,7 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
           if (admEntry) {
             minutesPlayed = admEntry.minutesPlayed!;
             isStarter = Boolean(admEntry.isStarter);
+            wasSubstitutedOut = Boolean(admEntry.wasSubstitutedOut);
             details = Array.isArray(admEntry.sportmonksDetails) ? admEntry.sportmonksDetails : [];
             explicitActionPoints = admEntry.actionPoints;
           }
@@ -2095,6 +2056,7 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
           position: player.position,
           minutesPlayed: 0,
           isStarter: false,
+          wasSubstitutedOut: false,
           teamGoalsFor,
           teamGoalsAgainst,
           isFinished: true,
@@ -2106,6 +2068,7 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
             position: player.position,
             minutesPlayed,
             isStarter,
+            wasSubstitutedOut,
             teamGoalsFor,
             teamGoalsAgainst,
             isFinished: true,
@@ -2183,9 +2146,11 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
           points: totalFinalPoints,
           minutesPlayed,
           isStarter,
+          wasSubstitutedOut,
           contextualPoints: {
             cleanSheet: contextual.cleanSheetPoints,
             starter: contextual.starterBonus,
+            ...(contextual.subOutPenalty ? { subOut: contextual.subOutPenalty } : {}),
             minutes: contextual.minutesBonus,
             result: contextual.matchResultBonus,
           },
@@ -2195,6 +2160,7 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
             minutes: contextual.minutesBonus,
             result: contextual.matchResultBonus,
             starter: contextual.starterBonus,
+            ...(contextual.subOutPenalty ? { subOut: contextual.subOutPenalty } : {}),
           },
           finalizedAt: nowIso,
           events: Array.isArray(player.events) ? player.events : [],
