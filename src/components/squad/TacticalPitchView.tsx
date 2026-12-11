@@ -409,11 +409,6 @@ export const TacticalPitchView: React.FC = () => {
                       );
                     })()}
                   </div>
-                  {isCaptain && (
-                    <span className="mt-0.5 px-1.5 py-[1px] rounded bg-amber-500/15 border border-amber-400/30 text-[7px] font-bold text-amber-300 leading-tight text-center max-w-[96px]">
-                      x2 la finalizare în clasament
-                    </span>
-                  )}
 
                   {/* Schimbă Titular (sub puncte) */}
                   {!isLineupLocked && (
@@ -485,19 +480,20 @@ export const TacticalPitchView: React.FC = () => {
             Nu ai jucători pe bancă. Poți cumpăra jucători de pe piața de transferuri!
           </div>
         ) : (
-          <div className="flex gap-2.5 overflow-x-auto pb-1.5 pt-0.5">
+          <div className="flex flex-col gap-2">
             {benchPlayers.map((player) => {
               const badge = getPositionBadge(player.position);
               const club = clubs.find((c) => c.id === player.clubId) || SUPERLIGA_CLUBS.find((c) => c.id === player.clubId);
+              const pts = getPlayerPoints(player);
 
               return (
                 <div
                   key={player.id}
                   onClick={() => setSelectedPlayerForModal(player)}
-                  className="shrink-0 w-32 p-2.5 rounded-2xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-all cursor-pointer flex flex-col items-center text-center group space-y-1.5"
+                  className="w-full p-2.5 px-3 rounded-2xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-all cursor-pointer flex items-center justify-between gap-3 group"
                 >
-                  {/* Photo 50% width of card */}
-                  <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-slate-700 shadow-md bg-slate-900 group-hover:scale-105 transition-transform shrink-0">
+                  {/* Stânga: Avatar compact */}
+                  <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-700 shadow-sm bg-slate-900 group-hover:scale-105 transition-transform shrink-0">
                     <img
                       src={getPlayerDisplayAvatar(player, user.membership)}
                       alt={player.name}
@@ -508,23 +504,29 @@ export const TacticalPitchView: React.FC = () => {
                     />
                   </div>
 
-                  <span className="text-xs font-bold uppercase tracking-tight text-white truncate w-full">
-                    {player.lastName || player.name}
-                  </span>
+                  {/* Centru: Nume complet/scurt + poziție + club */}
+                  <div className="min-w-0 flex-1">
+                    <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate block">
+                      {player.name || player.lastName}
+                    </span>
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-extrabold uppercase tracking-wider text-[9px] border ${badge.bg} ${badge.text}`}>
+                        {badge.label}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-400 truncate">
+                        {club?.shortName || club?.name || player.clubId.toUpperCase()}
+                      </span>
+                    </div>
+                  </div>
 
-                  {/* Badge poziție cu nume complet */}
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-extrabold uppercase tracking-wider text-[9px] border ${badge.bg} ${badge.text}`}>
-                    {badge.label}
-                  </span>
-
-                  <span className="text-[10px] text-slate-400 truncate w-full">
-                    {club?.shortName}
-                  </span>
-
-                  <div className="flex items-center justify-center gap-1.5 font-mono text-[10px]">
-                    <span className="text-amber-400 font-bold">{getPlayerPoints(player)}p</span>
-                    <span className="text-slate-500">·</span>
-                    <span className="text-emerald-400">{formatCurrency(player.marketValue)}</span>
+                  {/* Dreapta: Puncte și Cotă */}
+                  <div className="text-right shrink-0 font-mono flex flex-col items-end justify-center gap-0.5">
+                    <span className={`text-xs font-black ${pts >= 0 ? 'text-amber-400' : 'text-rose-400'}`}>
+                      {pts > 0 ? `+${pts}p` : `${pts}p`}
+                    </span>
+                    <span className="text-[11px] font-bold text-emerald-400">
+                      {formatCurrency(player.marketValue)}
+                    </span>
                   </div>
                 </div>
               );

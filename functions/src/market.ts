@@ -108,6 +108,22 @@ export interface StoredTransactionRecord {
   createdAt: string;
 }
 
+function formatShortRoDateServer(date = new Date()): string {
+  return date.toLocaleString('ro-RO', {
+    timeZone: 'Europe/Bucharest',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function cleanLeagueNewsParty(name?: string | null): string {
+  return String(name || '')
+    .replace(/^Superliga României$/i, 'Superliga')
+    .trim();
+}
+
 interface StoredSquadRecord {
   userId: string;
   leagueId?: string;
@@ -969,6 +985,23 @@ export const placeMarketOffer = onCall<
       };
       tx.set(buyerTxRef, buyerTx);
 
+      const clauseSellerClean = cleanLeagueNewsParty(listing.sellerName) || 'Superliga';
+      const clauseNewsId = `news_clause_${Date.now()}_${uid.slice(0, 5)}`;
+      tx.set(firestore.collection('league_news').doc(clauseNewsId), {
+        id: clauseNewsId,
+        leagueId: listingLeagueId,
+        timestamp: Date.now(),
+        date: formatShortRoDateServer(),
+        tag: 'CLAUZĂ ACTIVATĂ',
+        title: playerName,
+        summary: `${clauseSellerClean} → ${buyerTeamName} (Clauză)`,
+        content: '',
+        amount: offerAmount,
+        playerName,
+        sellerName: clauseSellerClean,
+        buyerName: buyerTeamName,
+      });
+
       return {
         ok: true,
         clauseTriggered: true,
@@ -1465,6 +1498,24 @@ export const acceptMarketOffer = onCall<
     };
     tx.set(sellerTxRef, sellerTx);
 
+    const accSellerClean = cleanLeagueNewsParty(listing.sellerName) || 'Manager';
+    const accBuyerClean = isRealBuyer ? cleanLeagueNewsParty(effectiveOffer.bidderName) || 'Manager' : 'Superliga';
+    const accNewsId = `news_acc_${Date.now()}_${listing.sellerId.slice(0, 5)}`;
+    tx.set(firestore.collection('league_news').doc(accNewsId), {
+      id: accNewsId,
+      leagueId: listingLeagueId,
+      timestamp: Date.now(),
+      date: formatShortRoDateServer(),
+      tag: 'TRANSFER',
+      title: playerName,
+      summary: `${accSellerClean} → ${accBuyerClean}`,
+      content: '',
+      amount: saleAmount,
+      playerName,
+      sellerName: accSellerClean,
+      buyerName: accBuyerClean,
+    });
+
     return {
       ok: true as const,
       saleAmount,
@@ -1770,6 +1821,25 @@ export const sellPlayerInstantToLeague = onCall<
     };
 
     tx.set(txRef, txRecord);
+
+    const sellerTeamName = cleanLeagueNewsParty(
+      String(userData.teamName || userData.name || 'Manager')
+    );
+    const sellNewsId = `news_sell_${Date.now()}_${uid.slice(0, 5)}`;
+    tx.set(firestore.collection('league_news').doc(sellNewsId), {
+      id: sellNewsId,
+      leagueId,
+      timestamp: Date.now(),
+      date: formatShortRoDateServer(),
+      tag: 'TRANSFER',
+      title: playerName,
+      summary: `${sellerTeamName} → Superliga`,
+      content: '',
+      amount: officialMarketValue,
+      playerName,
+      sellerName: sellerTeamName,
+      buyerName: 'Superliga',
+    });
 
     return {
       ok: true,
@@ -2257,6 +2327,25 @@ export async function settleExpiredMarketAuctions(
 
       tx.delete(itemRef);
       deleteAllItemBids();
+
+      const aucSellerClean = cleanLeagueNewsParty(listing.sellerName) || 'Superliga';
+      const aucBuyerClean = cleanLeagueNewsParty(winningOffer.bidderName) || 'Manager';
+      const aucNewsId = `news_auc_${Date.now()}_${winnerId.slice(0, 5)}_${docSnap.id.slice(-4)}`;
+      tx.set(firestore.collection('league_news').doc(aucNewsId), {
+        id: aucNewsId,
+        leagueId: listingLeagueId,
+        timestamp: Date.now(),
+        date: formatShortRoDateServer(),
+        tag: 'LICITAȚIE',
+        title: playerName,
+        summary: `${aucSellerClean} → ${aucBuyerClean} (Licitație)`,
+        content: '',
+        amount: bidAmount,
+        playerName,
+        sellerName: aucSellerClean,
+        buyerName: aucBuyerClean,
+      });
+
       return {
         wonByHuman: true,
         replenishLeagueId: listing.isLeagueListing ? listingLeagueId : null,
@@ -2701,9 +2790,9 @@ export async function runDynamicMarketValuationEngine(
             id: newsId,
             leagueId: leagueDoc.id,
             timestamp: Date.now(),
-            title: `COTE DE PIAȚĂ ACTUALIZATE: ${updatedCount} jucători reevaluați!`,
-            summary: `${increasedCount} aprecieri și ${decreasedCount} deprecieri pe baza tranzacțiilor reale din toate ligile.`,
-            content: `Motorul dinamic din server a recalculat cotele după activitatea reală de transfer (${processedBuysCount} achiziții, ${processedLeagueSellsCount} vânzări către ligă). Principalele variații: ${topSummary || 'ajustări punctuale'}.`,
+            title: `Cote actualizate (${updatedCount} jucători)`,
+            summary: `${increasedCount} creșteri · ${decreasedCount} scăderi`,
+            content: `${topSummary || 'Ajustări săptămânale de cotă'}`,
             date: dateStr,
             tag: 'COTE PIAȚĂ',
           },

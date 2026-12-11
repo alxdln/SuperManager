@@ -269,9 +269,9 @@ export function useMarketDomain({
 
       if (res.clauseTriggered) {
         addNewsArticle({
-          title: `CLAUZĂ ACTIVATĂ: ${player.name} semnează cu ${user.teamName}!`,
-          summary: `${user.teamName} a atins suma minimă cerută de ${formatCurrency(offerAmount)} și a încheiat transferul instant.`,
-          content: `Un nou transfer spectaculos în ${leagueSettings.leagueName}! ${user.teamName} a declanșat clauza minimă de transfer pentru ${player.name}, în valoare de ${formatFullCurrency(offerAmount)}.`,
+          title: player.name,
+          summary: `Transferat la ${user.teamName} (Clauză)`,
+          content: '',
           tag: 'CLAUZĂ ACTIVATĂ',
           amount: offerAmount,
           playerName: player.name,
@@ -381,9 +381,9 @@ export function useMarketDomain({
       });
 
       addNewsArticle({
-        title: `${player.name} a fost scos pe piața de transferuri!`,
-        summary: `${user.teamName} este dispusă să se despartă de fotbalist pentru minim ${formatCurrency(minAskingPrice)}.`,
-        content: `Managerul ${user.teamName} l-a listat pe ${player.name} pe piața transferurilor. Liga a oferit automat cota de referință de ${formatCurrency(player.marketValue)}, iar fotbalistul se va transfera instant dacă un rival oferă clauza de ${formatCurrency(minAskingPrice)}.`,
+        title: player.name,
+        summary: `Listat de ${user.teamName}`,
+        content: '',
         tag: 'TRANSFER',
         amount: minAskingPrice,
         playerName: player.name,
@@ -429,9 +429,9 @@ export function useMarketDomain({
       });
 
       addNewsArticle({
-        title: `TRANSFER FINALIZAT: ${player.name} vândut pentru ${formatCurrency(res.saleAmount)}!`,
-        summary: `${user.teamName} a acceptat oferta de ${formatCurrency(res.saleAmount)} pentru ${player.name}.`,
-        content: `Tranzacție confirmată în ${leagueSettings.leagueName}! Managerul ${user.teamName} a acceptat oferta în valoare de ${formatFullCurrency(res.saleAmount)} pentru ${player.name}.`,
+        title: player.name,
+        summary: `Vândut de ${user.teamName}`,
+        content: '',
         tag: 'TRANSFER',
         amount: res.saleAmount,
         playerName: player.name,
@@ -556,6 +556,17 @@ export function useMarketDomain({
       });
 
       const paidAmount = res.transaction?.amount ?? player.marketValue;
+      addNewsArticle({
+        title: player.name,
+        summary: `${user.teamName} → Superliga`,
+        content: '',
+        tag: 'TRANSFER',
+        amount: paidAmount,
+        playerName: player.name,
+        sellerName: user.teamName,
+        buyerName: 'Superliga',
+        avatar: player.avatar,
+      });
       addNotification({
         title: 'Vânzare finalizată',
         message: `L-ai vândut pe ${player.name}. Ai încasat ${formatCurrency(paidAmount)} în buget!`,

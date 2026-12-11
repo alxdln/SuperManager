@@ -1,22 +1,119 @@
 import React, { useState, useMemo } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
+import { LeagueNewsArticle } from '../../types/football';
 import { formatCurrency } from '../../utils/scoringEngine';
 import {
   Shield,
   Users,
-  Coins,
-  ArrowRight,
-  TrendingUp,
   UserPlus,
   UserMinus,
-  Share2,
   Copy,
   Check,
-  Filter,
   DollarSign,
   Trophy,
-  X,
 } from 'lucide-react';
+
+function cleanPartyName(raw?: string): string {
+  return String(raw || '')
+    .replace(/^Superliga României$/i, 'Superliga')
+    .trim();
+}
+
+function isStarterSquadNotice(item: LeagueNewsArticle): boolean {
+  const titleLower = (item.title || '').toLowerCase();
+  const summaryLower = (item.summary || '').toLowerCase();
+  return (
+    titleLower.includes('pachet de debut') ||
+    titleLower.includes('lot de debut') ||
+    summaryLower.includes('lot de start') ||
+    summaryLower.includes('lotul de start')
+  );
+}
+
+function isTransferNewsItem(item: LeagueNewsArticle): boolean {
+  if (isStarterSquadNotice(item)) return false;
+  return (
+    item.tag === 'TRANSFER' ||
+    item.tag === 'RECORD' ||
+    item.tag === 'CLAUZĂ ACTIVATĂ' ||
+    item.tag === 'LICITAȚIE'
+  );
+}
+
+function parseTransferFeedCard(item: LeagueNewsArticle): {
+  playerName: string;
+  teamDirection: string;
+  shortType: string;
+} {
+  const title = String(item.title || '').trim();
+  const summary = String(item.summary || '').trim();
+  const combined = `${title} ${summary}`.toLowerCase();
+
+  let shortType = 'Transfer';
+  if (item.tag === 'CLAUZĂ ACTIVATĂ' || combined.includes('clauz')) {
+    shortType = 'Clauză';
+  } else if (item.tag === 'LICITAȚIE' || combined.includes('licita')) {
+    shortType = 'Licitație';
+  } else if (
+    (combined.includes('scos pe piața') || combined.includes('listat de') || combined.includes('listat pe piață')) &&
+    !item.buyerName
+  ) {
+    shortType = 'Listat';
+  } else if (
+    cleanPartyName(item.buyerName).toLowerCase() === 'superliga' ||
+    combined.includes('către ligă') ||
+    combined.includes('→ superliga')
+  ) {
+    shortType = 'Vânzare Ligă';
+  }
+
+  let playerName = String(item.playerName || '').trim();
+  if (!playerName) {
+    const clauseMatch = title.match(/^CLAUZĂ ACTIVATĂ:\s*(.+?)\s+semnează cu/i);
+    const soldMatch = title.match(/^TRANSFER FINALIZAT:\s*(.+?)\s+vândut/i);
+    const newMatch = title.match(/^NOU TRANSFER ÎN SUPERLIGA:\s*(.+?)\s+a fost/i);
+    const listedMatch = title.match(/^(.+?)\s+a fost scos pe piața/i);
+    playerName =
+      clauseMatch?.[1]?.trim() ||
+      soldMatch?.[1]?.trim() ||
+      newMatch?.[1]?.trim() ||
+      listedMatch?.[1]?.trim() ||
+      title;
+  }
+
+  let buyer = cleanPartyName(item.buyerName);
+  let seller = cleanPartyName(item.sellerName);
+
+  if (!buyer) {
+    const mClause = title.match(/semnează cu\s+(.+?)!*$/i);
+    const mTo = summary.match(/(?:Transferat la|către)\s+(.+?)(?:\s*\(|!|\.)*$/i);
+    const mAuction = summary.match(/câștigat[ă]?(?: la licitație)? de\s+(.+?)[.!]*$/i);
+    buyer = cleanPartyName(mClause?.[1] || mTo?.[1] || mAuction?.[1]);
+  }
+  if (!seller) {
+    const mAccepted = summary.match(/^(.+?)\s+a acceptat oferta/i);
+    const mListed = summary.match(/^(.+?)\s+este dispusă|^Listat de\s+(.+?)[.!]*$/i);
+    const mSoldBy = summary.match(/^Vândut de\s+(.+?)[.!]*$/i);
+    seller = cleanPartyName(mAccepted?.[1] || mListed?.[1] || mListed?.[2] || mSoldBy?.[1]);
+  }
+
+  let teamDirection = summary;
+  if (shortType === 'Listat' && seller) {
+    teamDirection = `Listat de ${seller}`;
+  } else if (seller && buyer) {
+    teamDirection = `${seller} → ${buyer}`;
+  } else if (buyer) {
+    teamDirection = `→ ${buyer}`;
+  } else if (seller) {
+    teamDirection = `${seller} →`;
+  }
+
+  return {
+    playerName: playerName || title || 'Transfer',
+    teamDirection: teamDirection || summary,
+    shortType,
+  };
+}
 
 export const ClubDashboardView: React.FC = () => {
   const {
@@ -46,48 +143,55 @@ export const ClubDashboardView: React.FC = () => {
     const currentLeagueId = user.leagueId || '';
     const scopedArticles = newsArticles.filter((item) => {
       if (item.leagueId && currentLeagueId && item.leagueId !== currentLeagueId) return false;
-      const isTransfer = item.tag === 'TRANSFER' || item.tag === 'RECORD' || item.tag === 'CLAUZĂ ACTIVATĂ';
       const summaryLower = item.summary.toLowerCase();
+      const titleLower = item.title.toLowerCase();
       const isMemberEvent =
         summaryLower.includes('intrat') ||
         summaryLower.includes('alăturat') ||
         summaryLower.includes('fondat') ||
         summaryLower.includes('părăsit') ||
-        summaryLower.includes('eliminat');
-      return isTransfer || isMemberEvent;
+        summaryLower.includes('eliminat') ||
+        summaryLower.includes('lot de start') ||
+        titleLower.includes('pachet de debut');
+      return isTransferNewsItem(item) || isMemberEvent;
     });
 
-    const memberArticles = leagueMembers.map((m) => {
+    const memberArticles: LeagueNewsArticle[] = leagueMembers.map((m) => {
       const isCreator = Boolean(leagueSettings?.creatorId && m.id === leagueSettings.creatorId);
       return {
         id: `member_join_${m.id}`,
         leagueId: currentLeagueId,
         timestamp: 0,
-        title: isCreator ? `Ligă fondată: ${m.teamName}` : `Membru nou: ${m.teamName}`,
-        summary: isCreator
-          ? `${m.name} (${m.teamName}) a fondat liga ${leagueName}.`
-          : `${m.name} (${m.teamName}) s-a alăturat ligii.`,
+        title: m.teamName,
+        summary: isCreator ? `${m.name} · A fondat liga` : `${m.name} · A intrat în ligă`,
         content: '',
         date: 'în ligă',
         tag: 'ETAPĂ' as const,
       };
     });
 
-    // Avoid duplicating member join entries if a local newsArticle already describes the same team joining
-    const existingSummaries = new Set(scopedArticles.map((a) => a.summary.toLowerCase()));
-    const uniqueMemberArticles = memberArticles.filter(
-      (ma) => !existingSummaries.has(ma.summary.toLowerCase())
+    // Avoid duplicating member join entries if a newsArticle already describes the same team joining
+    const existingMemberTexts = scopedArticles.map(
+      (a) => `${a.title} ${a.summary}`.toLowerCase()
     );
+    const uniqueMemberArticles = memberArticles.filter((ma) => {
+      const teamLower = ma.title.toLowerCase();
+      return !existingMemberTexts.some(
+        (txt) =>
+          txt.includes(teamLower) &&
+          (txt.includes('intrat') || txt.includes('alăturat') || txt.includes('fondat'))
+      );
+    });
 
     return [...scopedArticles, ...uniqueMemberArticles].sort(
       (a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)
     );
-  }, [newsArticles, leagueMembers, user.leagueId, leagueName]);
+  }, [newsArticles, leagueMembers, user.leagueId, leagueSettings?.creatorId]);
 
   // Filter news feed
   const filteredFeed = leagueActivityFeed.filter((item) => {
     if (feedFilter === 'transfers') {
-      return item.tag === 'TRANSFER' || item.tag === 'RECORD' || item.tag === 'CLAUZĂ ACTIVATĂ';
+      return isTransferNewsItem(item);
     }
     if (feedFilter === 'members') {
       const summaryLower = item.summary.toLowerCase();
@@ -183,13 +287,13 @@ export const ClubDashboardView: React.FC = () => {
       {/* ================= SECOND SECTION: MINIMALIST NEWS FEED ================= */}
       <div className="space-y-3">
         {/* Feed Header with Quick Filter Chips */}
-        <div className="flex items-center justify-between px-1">
-          <div>
+        <div className="flex items-center justify-between gap-2 flex-wrap px-1">
+          <div className="min-w-0">
             <h2 className="text-sm font-black uppercase text-white tracking-wide">
               Activitate &amp; News Feed Ligă
             </h2>
-            <span className="text-[10px] text-slate-400">
-              Transferuri recente și membri care au intrat sau părăsit liga
+            <span className="text-[10px] text-slate-400 block">
+              Transferuri recente și membri din ligă
             </span>
           </div>
 
@@ -230,30 +334,41 @@ export const ClubDashboardView: React.FC = () => {
             </div>
           ) : (
             filteredFeed.map((item) => {
-              const isTransfer = item.tag === 'TRANSFER' || item.tag === 'RECORD' || item.tag === 'CLAUZĂ ACTIVATĂ';
-              const isJoin = item.summary.toLowerCase().includes('intrat') || item.summary.toLowerCase().includes('alăturat') || item.summary.toLowerCase().includes('fondat');
-              const isLeave = item.summary.toLowerCase().includes('părăsit') || item.summary.toLowerCase().includes('eliminat');
+              const isTransfer = isTransferNewsItem(item);
+              const summaryLower = item.summary.toLowerCase();
+              const isJoin =
+                !isTransfer &&
+                (summaryLower.includes('intrat') ||
+                  summaryLower.includes('alăturat') ||
+                  summaryLower.includes('fondat'));
+              const isLeave =
+                !isTransfer &&
+                (summaryLower.includes('părăsit') || summaryLower.includes('eliminat'));
+              const transferInfo = isTransfer ? parseTransferFeedCard(item) : null;
 
               return (
                 <div
                   key={item.id}
-                  className="p-3.5 rounded-2xl bg-slate-900/70 hover:bg-slate-900 border border-slate-800/80 transition-all space-y-1.5"
+                  className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/75 hover:bg-slate-900 border border-slate-800/80 transition-all space-y-2 overflow-hidden"
                 >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <div className="flex items-center gap-1.5">
-                      {isTransfer && (
+                  {/* Row 1: Doar badge în stânga + data/ora în dreapta */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-[10px]">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                      {isTransfer && transferInfo && (
                         <span className="px-2 py-0.5 rounded-full font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                          TRANSFER
+                          {transferInfo.shortType === 'Transfer'
+                            ? 'TRANSFER'
+                            : `TRANSFER · ${transferInfo.shortType.toUpperCase()}`}
                         </span>
                       )}
                       {isJoin && (
-                        <span className="px-2 py-0.5 rounded-full font-extrabold bg-blue-500/15 text-blue-400 border border-blue-500/30 flex items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-full font-extrabold bg-blue-500/15 text-blue-400 border border-blue-500/30 inline-flex items-center gap-1">
                           <UserPlus className="w-2.5 h-2.5" />
                           MEMBRU NOU
                         </span>
                       )}
                       {isLeave && (
-                        <span className="px-2 py-0.5 rounded-full font-extrabold bg-rose-500/15 text-rose-400 border border-rose-500/30 flex items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-full font-extrabold bg-rose-500/15 text-rose-400 border border-rose-500/30 inline-flex items-center gap-1">
                           <UserMinus className="w-2.5 h-2.5" />
                           A PĂRĂSIT LIGA
                         </span>
@@ -263,9 +378,6 @@ export const ClubDashboardView: React.FC = () => {
                           {item.tag}
                         </span>
                       )}
-                      <span className="text-slate-400 font-bold truncate max-w-[140px] sm:max-w-none">
-                        {item.title}
-                      </span>
                     </div>
 
                     <span className="text-slate-500 font-mono shrink-0">
@@ -273,15 +385,35 @@ export const ClubDashboardView: React.FC = () => {
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-200 leading-snug">
-                    {item.summary}
-                  </p>
-
-                  {/* Transfer Details Chip if applicable */}
-                  {isTransfer && item.amount && (
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/60 text-[11px] font-mono">
-                      <span className="text-slate-400">Sumă tranzacție:</span>
-                      <span className="font-bold text-emerald-400">{formatCurrency(item.amount)}</span>
+                  {/* Row 2: Ierarhie clară fără overflow */}
+                  {isTransfer && transferInfo ? (
+                    <div className="flex items-end justify-between gap-3 flex-wrap">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-base sm:text-lg font-black text-white leading-tight break-words">
+                          {transferInfo.playerName}
+                        </div>
+                        <div className="text-sm font-bold text-slate-200 leading-snug break-words">
+                          {transferInfo.teamDirection}
+                        </div>
+                      </div>
+                      {typeof item.amount === 'number' && item.amount > 0 && (
+                        <div className="shrink-0 text-right">
+                          <span className="text-lg sm:text-xl font-mono font-black text-emerald-400 tracking-tight block">
+                            {formatCurrency(item.amount)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug break-words">
+                        {item.title}
+                      </h3>
+                      {item.summary && (
+                        <p className="text-xs text-slate-300 leading-snug break-words line-clamp-2">
+                          {item.summary}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

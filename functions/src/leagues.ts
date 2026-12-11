@@ -98,6 +98,16 @@ function generateInviteCode(): string {
   return `SUP-${suffix}`;
 }
 
+function formatShortRoDateServer(date = new Date()): string {
+  return date.toLocaleString('ro-RO', {
+    timeZone: 'Europe/Bucharest',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 /**
  * Initializeaza campurile protejate de server pentru un cont de utilizator nou sau existent
  * (budget, membership, starterPackClaimed, leagueStatus). Operatie idempotenta.
@@ -605,6 +615,20 @@ export const joinLeagueByCode = onCall<
     tx.set(memberRef, memberRecord, { merge: true });
     tx.set(userRef, updatedUser, { merge: true });
 
+    if (!isCreator && !existingMember) {
+      const joinNewsId = `news_join_${league.id}_${uid.slice(0, 6)}`;
+      tx.set(firestore.collection('league_news').doc(joinNewsId), {
+        id: joinNewsId,
+        leagueId: league.id,
+        timestamp: Date.now(),
+        date: formatShortRoDateServer(),
+        tag: 'ETAPĂ',
+        title: userTeamName,
+        summary: `${userName} a intrat în ligă`,
+        content: '',
+      });
+    }
+
     return {
       ok: true,
       isPending: false,
@@ -836,6 +860,18 @@ export const respondLeagueJoinRequest = onCall<
       },
       { merge: true }
     );
+
+    const approveNewsId = `news_join_${reqData.leagueId}_${reqData.userId.slice(0, 6)}`;
+    tx.set(firestore.collection('league_news').doc(approveNewsId), {
+      id: approveNewsId,
+      leagueId: reqData.leagueId,
+      timestamp: Date.now(),
+      date: formatShortRoDateServer(),
+      tag: 'ETAPĂ',
+      title: teamName,
+      summary: `${userName} a intrat în ligă`,
+      content: '',
+    });
 
     return {
       ok: true,

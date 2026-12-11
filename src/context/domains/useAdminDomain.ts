@@ -466,12 +466,13 @@ export function useAdminDomain({
     setUnifiedMarketItems((prev) => [newListing, ...prev]);
 
     addNewsArticle({
-      title: `NOU TRANSFER ÎN SUPERLIGA: ${newP.name} a fost înregistrat oficial!`,
-      summary: `Fotbalistul a fost introdus în joc și este disponibil imediat pentru oferte pe piața de transferuri.`,
-      content: `Comisia SuperManager a validat legitimarea lui ${newP.name} pe poziția de ${newP.position}. Cota sa de pornire pe piață a fost stabilită la ${formatFullCurrency(newP.marketValue)}.`,
+      title: newP.name,
+      summary: 'Jucător nou pe piața ligii',
+      content: '',
       tag: 'TRANSFER',
       amount: newP.marketValue,
       playerName: newP.name,
+      buyerName: 'Superliga',
       avatar: newP.avatar,
     });
 

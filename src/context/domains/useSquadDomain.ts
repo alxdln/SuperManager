@@ -580,10 +580,10 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
       }));
 
       addNewsArticle({
-        title: `Pachet de Debut Finalizat: ${user.name} a primit lotul de 11 jucători!`,
-        summary: `Echipa ${user.teamName} a fost formată cu succes și salvată în ligă.`,
-        content: `Managerul ${user.name} a finalizat parcursul de atribuire a fotbaliștilor și se alătură competiției din Superliga României 2026/27.`,
-        tag: 'TRANSFER',
+        title: user.teamName,
+        summary: `${user.name} · Lot de start alocat (11 jucători)`,
+        content: '',
+        tag: 'ETAPĂ',
       });
 
       addNotification({

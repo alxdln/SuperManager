@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import {
   LeagueSettings,
   LeagueMember,
@@ -193,8 +193,8 @@ export function useLeaguesDomain({
     };
   }, [user.leagueId, user.id]);
 
-  // News Articles (strictly isolated per user.leagueId, no fictional pre-creation seed)
-  const [newsArticles, setNewsArticles] = useState<LeagueNewsArticle[]>(() => {
+  // News Articles: locale + sincronizare în timp real din `league_news` (per user.leagueId)
+  const [localNewsArticles, setLocalNewsArticles] = useState<LeagueNewsArticle[]>(() => {
     if (!user.leagueId) return [];
     const saved = localStorage.getItem(`${STORAGE_KEY}_news_${user.leagueId}`);
     if (saved) {
@@ -209,17 +209,18 @@ export function useLeaguesDomain({
     }
     return [];
   });
+  const [serverNewsArticles, setServerNewsArticles] = useState<LeagueNewsArticle[]>([]);
 
   useEffect(() => {
     if (!user.leagueId) {
-      setNewsArticles([]);
+      setLocalNewsArticles([]);
       return;
     }
     const saved = localStorage.getItem(`${STORAGE_KEY}_news_${user.leagueId}`);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        setNewsArticles(
+        setLocalNewsArticles(
           Array.isArray(parsed)
             ? parsed.filter((art: LeagueNewsArticle) => !art.leagueId || art.leagueId === user.leagueId)
             : []
@@ -229,13 +230,74 @@ export function useLeaguesDomain({
         console.warn('[useLeaguesDomain] Eroare la citirea știrilor locale:', e);
       }
     }
-    setNewsArticles([]);
+    setLocalNewsArticles([]);
   }, [user.leagueId]);
 
   useEffect(() => {
     if (!user.leagueId) return;
-    localStorage.setItem(`${STORAGE_KEY}_news_${user.leagueId}`, JSON.stringify(newsArticles));
-  }, [newsArticles, user.leagueId]);
+    localStorage.setItem(`${STORAGE_KEY}_news_${user.leagueId}`, JSON.stringify(localNewsArticles));
+  }, [localNewsArticles, user.leagueId]);
+
+  useEffect(() => {
+    if (!user.leagueId || !auth.currentUser) {
+      setServerNewsArticles([]);
+      return;
+    }
+    const qNews = query(collection(db, 'league_news'), where('leagueId', '==', user.leagueId));
+    const unsubscribe = onSnapshot(
+      qNews,
+      (snap) => {
+        const rows: LeagueNewsArticle[] = [];
+        snap.forEach((d) => {
+          const data = d.data() || {};
+          rows.push({
+            id: String(data.id || d.id),
+            leagueId: typeof data.leagueId === 'string' ? data.leagueId : user.leagueId,
+            timestamp: typeof data.timestamp === 'number' ? data.timestamp : 0,
+            title: String(data.title || ''),
+            summary: String(data.summary || ''),
+            content: String(data.content || ''),
+            date: String(data.date || 'azi'),
+            tag: data.tag || 'ETAPĂ',
+            ...(typeof data.amount === 'number' ? { amount: data.amount } : {}),
+            ...(typeof data.playerName === 'string' ? { playerName: data.playerName } : {}),
+            ...(typeof data.buyerName === 'string' ? { buyerName: data.buyerName } : {}),
+            ...(typeof data.sellerName === 'string' ? { sellerName: data.sellerName } : {}),
+            ...(typeof data.avatar === 'string' ? { avatar: data.avatar } : {}),
+          });
+        });
+        setServerNewsArticles(rows);
+      },
+      (err) => {
+        console.warn('[useLeaguesDomain] onSnapshot league_news note:', err);
+      }
+    );
+    return () => unsubscribe();
+  }, [user.leagueId, user.id]);
+
+  const newsArticles = useMemo(() => {
+    const byId = new Map<string, LeagueNewsArticle>();
+    for (const s of serverNewsArticles) {
+      byId.set(s.id, s);
+    }
+    const mergedLocal = localNewsArticles.filter((loc) => {
+      if (byId.has(loc.id)) return false;
+      const locTs = loc.timestamp ?? 0;
+      const duplicateServer = serverNewsArticles.some(
+        (srv) =>
+          srv.tag === loc.tag &&
+          srv.playerName &&
+          loc.playerName &&
+          srv.playerName === loc.playerName &&
+          srv.amount === loc.amount &&
+          Math.abs((srv.timestamp ?? 0) - locTs) < 120_000
+      );
+      return !duplicateServer;
+    });
+    return [...serverNewsArticles, ...mergedLocal].sort(
+      (a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)
+    );
+  }, [serverNewsArticles, localNewsArticles]);
 
   // Predictions (dezactivate în Beta)
   const [predictions, setPredictions] = useState<Record<string, Prediction>>(() => {
@@ -305,7 +367,7 @@ export function useLeaguesDomain({
         id: `news_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
         date: 'chiar acum',
       };
-      setNewsArticles((prev) => [newArt, ...prev]);
+      setLocalNewsArticles((prev) => [newArt, ...prev]);
     },
     [user.leagueId]
   );
@@ -376,9 +438,9 @@ export function useLeaguesDomain({
       }));
 
       addNewsArticle({
-        title: `Ligă Nouă Fondată: ${createdLeague.name}!`,
-        summary: `Managerul ${user.name} a fondat liga ${createdLeague.name} cu buget de ${formatCurrency(createdLeague.budget)} per club.`,
-        content: `O nouă ligă privată a fost creată oficial. Invitați prietenii folosind codul ${createdLeague.code}.`,
+        title: user.teamName || createdLeague.name,
+        summary: `${user.name} · A fondat liga ${createdLeague.name}`,
+        content: '',
         tag: 'ETAPĂ',
       });
 
@@ -449,9 +511,9 @@ export function useLeaguesDomain({
       }
 
       addNewsArticle({
-        title: `Membru Nou: ${user.name} a intrat în ligă!`,
-        summary: `Managerul ${user.name} (${user.teamName}) s-a alăturat ligii ${joinedLeague.name}!`,
-        content: `Comunitatea crește! Un nou manager a intrat în competiție și este gata de meciuri.`,
+        title: user.teamName,
+        summary: `${user.name} · A intrat în ligă`,
+        content: '',
         tag: 'ETAPĂ',
       });
 
@@ -506,9 +568,9 @@ export function useLeaguesDomain({
       setPendingLeagueRequests((prev) => prev.filter((r) => r.id !== requestId));
 
       addNewsArticle({
-        title: `OFICIAL: ${targetReq.userName} a fost acceptat în ligă!`,
-        summary: `Administratorul a aprobat cererea de aderare pentru ${targetReq.teamName}. Lotul de debut de 11 fotbaliști a fost generat pe server!`,
-        content: `Managerul ${targetReq.userName} a primit acceptul oficial în ligă și este gata pentru meciurile etapei.`,
+        title: targetReq.teamName,
+        summary: `${targetReq.userName} · A intrat în ligă`,
+        content: '',
         tag: 'ETAPĂ',
       });
 
