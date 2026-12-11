@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { LeagueMember, Player } from '../../types/football';
 import { useFantasy } from '../../context/FantasyContext';
 import { SUPERLIGA_CLUBS } from '../../data/superligaData';
-import { formatCurrency, getPositionBadge } from '../../utils/scoringEngine';
+import { formatCurrency } from '../../utils/scoringEngine';
+import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
 import { PlayerDetailModal } from '../player/PlayerDetailModal';
 import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
-import { X, Trophy, Flame, Award, Shield, User } from 'lucide-react';
+import { X, Flame, User, Lock } from 'lucide-react';
 
 interface ManagerSquadModalProps {
   member: LeagueMember | null;
@@ -13,26 +14,48 @@ interface ManagerSquadModalProps {
 }
 
 export const ManagerSquadModal: React.FC<ManagerSquadModalProps> = ({ member, onClose }) => {
-  const { players, clubs, user } = useFantasy();
+  const {
+    players,
+    clubs,
+    user,
+    fixtures,
+    sportmonksScores,
+    sportmonksActiveMatches,
+    currentSeasonGameweek,
+    currentRound,
+  } = useFantasy();
   const [selectedPlayerForDetail, setSelectedPlayerForDetail] = useState<Player | null>(null);
 
   if (!member) return null;
 
   const isMe = member.id === user.id;
+  const isMatchInProgress =
+    (Array.isArray(sportmonksActiveMatches) && sportmonksActiveMatches.length > 0) ||
+    fixtures.some((f) => f.isLive);
+  const canViewLineup = isMe || isMatchInProgress;
+  const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
+
   const playerMap = new Map(players.map((p) => [p.id, p]));
 
-  // Calculate sum of points from starting lineup
-  let calculatedLineupPoints = 0;
-  const startingLineupWithPlayers = member.startingLineup.map((slot) => {
-    const player = playerMap.get(slot.playerId);
-    const pts = player ? player.pointsMatchday * (slot.isCaptain ? 2 : 1) : 0;
-    calculatedLineupPoints += pts;
-    return {
-      ...slot,
-      player,
-      matchdayPoints: pts,
-    };
-  });
+  const startingLineupWithPlayers = canViewLineup
+    ? member.startingLineup.map((slot) => {
+        const player = playerMap.get(slot.playerId);
+        const pts = player
+          ? resolvePlayerCurrentMatchdayPoints({
+              player,
+              fixture: findPlayerFixture(fixtures, player.clubId),
+              currentSeasonGameweek: effectiveGameweek,
+              sportmonksScores,
+              sportmonksActiveMatches,
+            })
+          : 0;
+        return {
+          ...slot,
+          player,
+          matchdayPoints: pts,
+        };
+      })
+    : [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
@@ -71,7 +94,7 @@ export const ManagerSquadModal: React.FC<ManagerSquadModalProps> = ({ member, on
             </h3>
 
             <span className="text-xs text-slate-400 block truncate">
-              Manager: {member.name} · Formație {member.formation || '4-3-3'}
+              Manager: {member.name}
             </span>
           </div>
         </div>
@@ -105,7 +128,17 @@ export const ManagerSquadModal: React.FC<ManagerSquadModalProps> = ({ member, on
           </div>
 
           <div className="space-y-1.5">
-            {startingLineupWithPlayers.length === 0 ? (
+            {!canViewLineup ? (
+              <div className="p-6 bg-slate-800/40 border border-slate-700/60 rounded-2xl text-center space-y-2">
+                <div className="w-11 h-11 rounded-2xl bg-slate-900 border border-slate-700/80 text-amber-400 flex items-center justify-center mx-auto shadow">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <h4 className="text-sm font-extrabold text-white">Echipă secretă</h4>
+                <p className="text-xs text-slate-400 leading-relaxed max-w-xs mx-auto">
+                  Titularii celorlalți manageri sunt vizibili doar în timpul meciurilor live ale etapei.
+                </p>
+              </div>
+            ) : startingLineupWithPlayers.length === 0 ? (
               <div className="p-5 bg-slate-800/40 border border-slate-800 rounded-2xl text-center text-xs text-slate-400">
                 Primul 11 nu este încă disponibil.
               </div>
@@ -154,7 +187,7 @@ export const ManagerSquadModal: React.FC<ManagerSquadModalProps> = ({ member, on
                           </span>
                           {item.isCaptain && (
                             <span className="text-[9px] font-bold px-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                              Căpitan 2x
+                              Căpitan
                             </span>
                           )}
                         </div>
@@ -165,8 +198,12 @@ export const ManagerSquadModal: React.FC<ManagerSquadModalProps> = ({ member, on
                     </div>
 
                     <div className="text-right shrink-0">
-                      <span className="font-mono font-bold text-sm text-amber-400 block">
-                        +{item.matchdayPoints} pts
+                      <span
+                        className={`font-mono font-bold text-sm block ${
+                          item.matchdayPoints >= 0 ? 'text-amber-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {item.matchdayPoints > 0 ? `+${item.matchdayPoints}` : item.matchdayPoints} pts
                       </span>
                       <span className="text-[9px] text-slate-500 block">în meci</span>
                     </div>

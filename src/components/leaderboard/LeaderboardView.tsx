@@ -403,7 +403,7 @@ export const LeaderboardView: React.FC = () => {
                     </div>
                     <span className="text-[11px] text-slate-400 block truncate">{member.teamName}</span>
                     <span className="text-[10px] text-slate-500 font-mono">
-                      Formație: {member.formation || '4-3-3'} · Lot: {formatCurrency(member.squadValue)}
+                      Lot: {formatCurrency(member.squadValue)}
                     </span>
                   </div>
                 </div>

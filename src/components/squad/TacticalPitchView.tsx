@@ -100,6 +100,22 @@ export const TacticalPitchView: React.FC = () => {
     .map((id) => playerMap.get(id))
     .filter(Boolean) as Player[];
 
+  const POSITION_SORT_ORDER: Record<PlayerPosition, number> = {
+    GK: 0,
+    DEF: 1,
+    MID: 2,
+    FWD: 3,
+  };
+
+  const startersList: Player[] = (currentFormationConfig?.slots || [])
+    .slice()
+    .sort((a, b) => POSITION_SORT_ORDER[a.position] - POSITION_SORT_ORDER[b.position])
+    .map((slot) => {
+      const pId = squad.startingSlots[slot.slotId];
+      return pId ? playerMap.get(pId) : undefined;
+    })
+    .filter((p): p is Player => Boolean(p));
+
   const captainPlayer = squad.captainPlayerId ? playerMap.get(squad.captainPlayerId) : null;
 
   const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
@@ -112,6 +128,68 @@ export const TacticalPitchView: React.FC = () => {
       sportmonksScores,
       sportmonksActiveMatches,
     });
+  };
+
+  const renderSquadPlayerRow = (player: Player, showCaptainBadge = false) => {
+    const badge = getPositionBadge(player.position);
+    const club = clubs.find((c) => c.id === player.clubId) || SUPERLIGA_CLUBS.find((c) => c.id === player.clubId);
+    const pts = getPlayerPoints(player);
+    const isCaptain = showCaptainBadge && squad.captainPlayerId === player.id;
+
+    return (
+      <div
+        key={player.id}
+        onClick={() => setSelectedPlayerForModal(player)}
+        className="w-full p-2.5 px-3 rounded-2xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-all cursor-pointer flex items-center justify-between gap-3 group"
+      >
+        {/* Stânga: Avatar compact */}
+        <div className="relative shrink-0">
+          <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-700 shadow-sm bg-slate-900 group-hover:scale-105 transition-transform">
+            <img
+              src={getPlayerDisplayAvatar(player, user.membership)}
+              alt={player.name}
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(player.name)}&background=0f172a&color=05df72&bold=true`;
+              }}
+            />
+          </div>
+          {isCaptain && (
+            <span
+              title="Căpitan Activ"
+              className="absolute -top-1 -right-1 z-10 w-4 h-4 rounded-full bg-amber-400 text-slate-950 font-black text-[9px] flex items-center justify-center shadow ring-1 ring-amber-200"
+            >
+              C
+            </span>
+          )}
+        </div>
+
+        {/* Centru: Nume complet/scurt + poziție + club */}
+        <div className="min-w-0 flex-1">
+          <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate block">
+            {player.name || player.lastName}
+          </span>
+          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-extrabold uppercase tracking-wider text-[9px] border ${badge.bg} ${badge.text}`}>
+              {badge.label}
+            </span>
+            <span className="text-[11px] font-semibold text-slate-400 truncate">
+              {club?.shortName || club?.name || player.clubId.toUpperCase()}
+            </span>
+          </div>
+        </div>
+
+        {/* Dreapta: Puncte și Cotă */}
+        <div className="text-right shrink-0 font-mono flex flex-col items-end justify-center gap-0.5">
+          <span className={`text-xs font-black ${pts >= 0 ? 'text-amber-400' : 'text-rose-400'}`}>
+            {pts > 0 ? `+${pts}p` : `${pts}p`}
+          </span>
+          <span className="text-[11px] font-bold text-emerald-400">
+            {formatCurrency(player.marketValue)}
+          </span>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -462,6 +540,30 @@ export const TacticalPitchView: React.FC = () => {
         })}
       </div>
 
+      {/* Starters Section */}
+      <div className="mt-2 bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5">
+        <div className="flex items-center justify-between mb-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+              Titulari
+            </span>
+            <span className="text-[11px] font-mono text-slate-400">
+              ({startersList.length} jucători)
+            </span>
+          </div>
+        </div>
+
+        {startersList.length === 0 ? (
+          <div className="text-center py-4 text-xs text-slate-400 bg-slate-800/20 rounded-xl border border-dashed border-slate-800">
+            Nu ai titulari selectați pe teren.
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {startersList.map((player) => renderSquadPlayerRow(player, true))}
+          </div>
+        )}
+      </div>
+
       {/* Bench Reserves Section */}
       <div className="mt-2 bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5">
         <div className="flex items-center justify-between mb-2.5">
@@ -481,56 +583,7 @@ export const TacticalPitchView: React.FC = () => {
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {benchPlayers.map((player) => {
-              const badge = getPositionBadge(player.position);
-              const club = clubs.find((c) => c.id === player.clubId) || SUPERLIGA_CLUBS.find((c) => c.id === player.clubId);
-              const pts = getPlayerPoints(player);
-
-              return (
-                <div
-                  key={player.id}
-                  onClick={() => setSelectedPlayerForModal(player)}
-                  className="w-full p-2.5 px-3 rounded-2xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-all cursor-pointer flex items-center justify-between gap-3 group"
-                >
-                  {/* Stânga: Avatar compact */}
-                  <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-700 shadow-sm bg-slate-900 group-hover:scale-105 transition-transform shrink-0">
-                    <img
-                      src={getPlayerDisplayAvatar(player, user.membership)}
-                      alt={player.name}
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(player.name)}&background=0f172a&color=05df72&bold=true`;
-                      }}
-                    />
-                  </div>
-
-                  {/* Centru: Nume complet/scurt + poziție + club */}
-                  <div className="min-w-0 flex-1">
-                    <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate block">
-                      {player.name || player.lastName}
-                    </span>
-                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-extrabold uppercase tracking-wider text-[9px] border ${badge.bg} ${badge.text}`}>
-                        {badge.label}
-                      </span>
-                      <span className="text-[11px] font-semibold text-slate-400 truncate">
-                        {club?.shortName || club?.name || player.clubId.toUpperCase()}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Dreapta: Puncte și Cotă */}
-                  <div className="text-right shrink-0 font-mono flex flex-col items-end justify-center gap-0.5">
-                    <span className={`text-xs font-black ${pts >= 0 ? 'text-amber-400' : 'text-rose-400'}`}>
-                      {pts > 0 ? `+${pts}p` : `${pts}p`}
-                    </span>
-                    <span className="text-[11px] font-bold text-emerald-400">
-                      {formatCurrency(player.marketValue)}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+            {benchPlayers.map((player) => renderSquadPlayerRow(player))}
           </div>
         )}
       </div>
