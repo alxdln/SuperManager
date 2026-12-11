@@ -10,7 +10,7 @@ import {
   Shield,
   Users,
   Flame,
-  Store,
+  ArrowLeftRight,
   Trophy,
   Bell,
   Settings,
@@ -305,8 +305,8 @@ export const MobileShell: React.FC = () => {
                   activeTab === 'club' ? 'text-emerald-400 scale-105' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Shield className={`w-6 h-6 ${activeTab === 'club' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Club</span>
+                <Shield className={`w-[26px] h-[26px] sm:w-7 sm:h-7 ${activeTab === 'club' ? 'stroke-[2.5]' : 'stroke-2'}`} />
+                <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Club</span>
               </button>
 
               {/* Tab 2: Echipa */}
@@ -316,8 +316,8 @@ export const MobileShell: React.FC = () => {
                   activeTab === 'squad' ? 'text-emerald-400 scale-105' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Users className={`w-6 h-6 ${activeTab === 'squad' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Echipa</span>
+                <Users className={`w-[26px] h-[26px] sm:w-7 sm:h-7 ${activeTab === 'squad' ? 'stroke-[2.5]' : 'stroke-2'}`} />
+                <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Echipa</span>
               </button>
 
               {/* Tab 3: Meci (cu LIVE badge) */}
@@ -328,14 +328,14 @@ export const MobileShell: React.FC = () => {
                 }`}
               >
                 <div className="relative">
-                  <Flame className={`w-6 h-6 ${activeTab === 'live' ? 'stroke-[2.5]' : 'stroke-2'}`} />
+                  <Flame className={`w-[26px] h-[26px] sm:w-7 sm:h-7 ${activeTab === 'live' ? 'stroke-[2.5]' : 'stroke-2'}`} />
                   {isLiveMatchWindow && (
                     <span className="absolute -top-1 -right-3.5 bg-rose-600 text-white text-[7px] font-black px-1 py-0.2 rounded-full shadow tracking-tighter animate-pulse">
                       LIVE
                     </span>
                   )}
                 </div>
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Meci</span>
+                <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Meci</span>
               </button>
 
               {/* Tab 4: Transferuri */}
@@ -345,8 +345,8 @@ export const MobileShell: React.FC = () => {
                   activeTab === 'market' ? 'text-emerald-400 scale-105' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Store className={`w-6 h-6 ${activeTab === 'market' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Transferuri</span>
+                <ArrowLeftRight className={`w-[26px] h-[26px] sm:w-7 sm:h-7 ${activeTab === 'market' ? 'stroke-[2.5]' : 'stroke-2'}`} />
+                <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Transferuri</span>
               </button>
 
               {/* Tab 5: Clasament */}
@@ -356,8 +356,8 @@ export const MobileShell: React.FC = () => {
                   activeTab === 'leaderboard' ? 'text-emerald-400 scale-105' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Trophy className={`w-6 h-6 ${activeTab === 'leaderboard' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Clasament</span>
+                <Trophy className={`w-[26px] h-[26px] sm:w-7 sm:h-7 ${activeTab === 'leaderboard' ? 'stroke-[2.5]' : 'stroke-2'}`} />
+                <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-tight whitespace-nowrap text-center mt-1">Clasament</span>
               </button>
             </div>
 

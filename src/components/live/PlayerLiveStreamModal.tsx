@@ -885,7 +885,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   {isCaptain && (
                     <>
                       <span>·</span>
-                      <span className="text-amber-400 font-bold">Căpitan · x2 la finalizare în clasament</span>
+                      <span className="text-amber-400 font-bold">Căpitan · x2 puncte la finalizarea meciului</span>
                     </>
                   )}
                 </div>
@@ -912,7 +912,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   <AnimatedScoreBadge score={totalEarned} prefixPlus={true} suffix="pts" size="lg" />
                   {isCaptain && (
                     <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
-                      x2 la finalizare în clasament
+                      x2 puncte la finalizarea meciului
                     </span>
                   )}
                 </>

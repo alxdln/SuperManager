@@ -16,8 +16,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Users,
-  Shield,
   Lock,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { SUPERLIGA_CLUBS } from '../../data/superligaData';
 import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
@@ -38,10 +38,8 @@ export const TacticalPitchView: React.FC = () => {
     rawSquadPointsMatchday,
     squadTotalValue,
     squadCount,
-    gkCount,
     emptyStarterSlotsCount,
     emptySlotsPenalty,
-    isSquadValid,
     minAllowedBalance,
     maxOverdraftLimit,
     isBudgetNegative,
@@ -130,6 +128,9 @@ export const TacticalPitchView: React.FC = () => {
     });
   };
 
+  const getPitchFamilyName = (p: Player): string =>
+    (p.lastName || p.name || '').trim().split(/\s+/).pop() || p.name;
+
   const renderSquadPlayerRow = (player: Player, showCaptainBadge = false) => {
     const badge = getPositionBadge(player.position);
     const club = clubs.find((c) => c.id === player.clubId) || SUPERLIGA_CLUBS.find((c) => c.id === player.clubId);
@@ -169,22 +170,22 @@ export const TacticalPitchView: React.FC = () => {
           <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate block">
             {player.name || player.lastName}
           </span>
-          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-            <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-extrabold uppercase tracking-wider text-[9px] border ${badge.bg} ${badge.text}`}>
+          <div className="flex items-center gap-1.5 mt-1 min-w-0">
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-extrabold uppercase tracking-wider text-[9px] border shrink-0 ${badge.bg} ${badge.text}`}>
               {badge.label}
             </span>
-            <span className="text-[11px] font-semibold text-slate-400 truncate">
-              {club?.shortName || club?.name || player.clubId.toUpperCase()}
+            <span className="text-[11px] font-semibold text-slate-400 min-w-0 truncate">
+              {club?.name || club?.shortName || player.clubId}
             </span>
           </div>
         </div>
 
         {/* Dreapta: Puncte și Cotă */}
         <div className="text-right shrink-0 font-mono flex flex-col items-end justify-center gap-0.5">
-          <span className={`text-xs font-black ${pts >= 0 ? 'text-amber-400' : 'text-rose-400'}`}>
+          <span className={`text-sm sm:text-base font-black leading-tight ${pts >= 0 ? 'text-amber-400' : 'text-rose-400'}`}>
             {pts > 0 ? `+${pts}p` : `${pts}p`}
           </span>
-          <span className="text-[11px] font-bold text-emerald-400">
+          <span className="text-xs sm:text-sm font-extrabold text-emerald-400 leading-tight">
             {formatCurrency(player.marketValue)}
           </span>
         </div>
@@ -289,40 +290,6 @@ export const TacticalPitchView: React.FC = () => {
         </div>
       )}
 
-      {/* Squad Status & Limits Strip (Max 16, Min 11, Min 1 GK) */}
-      <div className="flex items-center justify-between p-2.5 px-3 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs">
-        <div className="flex items-center gap-2">
-          <Users className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="text-slate-300 font-medium">
-            Lot: <b className="font-mono text-white">{squadCount}/16</b>{' '}
-            <span className="text-slate-500 text-[11px]">(min. 11 · min. 1 portar)</span>
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono flex items-center gap-1 border ${
-              gkCount >= 1
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-400 border-rose-500/30 animate-pulse'
-            }`}
-          >
-            <Shield className="w-3 h-3" />
-            {gkCount} {gkCount === 1 ? 'Portar' : 'Portari'}
-          </span>
-
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-              isSquadValid
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-            }`}
-          >
-            {isSquadValid ? 'Lot Valid ✓' : 'Reguli Lot Incomplete'}
-          </span>
-        </div>
-      </div>
-
       {/* Empty Starter Slots Warning Banner (-100p per slot) */}
       {emptyStarterSlotsCount > 0 && (
         <div className="p-2.5 px-3 rounded-2xl bg-gradient-to-r from-rose-950/60 to-rose-900/30 border border-rose-600/50 flex items-center justify-between text-xs text-rose-200 shadow-sm animate-pulse">
@@ -358,7 +325,7 @@ export const TacticalPitchView: React.FC = () => {
         <div className="flex items-center gap-2">
           <Crown className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            👑 Căpitanul primește <b>x2 la finalizare în clasament</b>.
+            Căpitanul primește <b>x2 puncte la finalizarea meciului</b>.
             {captainPlayer && (
               <span className="ml-1.5 font-bold text-amber-300">
                 (Activ: {captainPlayer.lastName || captainPlayer.name})
@@ -414,12 +381,12 @@ export const TacticalPitchView: React.FC = () => {
                   className="group relative flex flex-col items-center cursor-pointer transition-transform active:scale-95 hover:scale-105"
                 >
                   {/* Avatar / Shirt Circle Container with Badges anchored on border */}
-                  <div className="relative z-10 w-10 h-10 sm:w-11 sm:h-11">
-                    <div className="w-full h-full rounded-full p-0.5 bg-gradient-to-b from-white/90 to-slate-800 shadow-xl border-2 border-slate-900/80 overflow-hidden group-hover:scale-105 transition-transform">
+                  <div className="relative z-10 w-[46px] h-[46px] sm:w-[50px] sm:h-[50px] aspect-square shrink-0">
+                    <div className="w-full h-full aspect-square shrink-0 rounded-full overflow-hidden border-2 border-white/85 bg-slate-900 shadow-lg group-hover:scale-105 transition-transform">
                       <img
                         src={getPlayerDisplayAvatar(player, user.membership)}
                         alt={player.name}
-                        className="w-full h-full object-cover rounded-full bg-slate-950"
+                        className="w-full h-full object-cover object-top rounded-full bg-slate-950 block"
                         onError={(e) => {
                           (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(player.name)}&background=0f172a&color=05df72&bold=true`;
                         }}
@@ -464,34 +431,18 @@ export const TacticalPitchView: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Player Name Pill (exact sub poză, fără distanță) */}
-                  <div className="-mt-1 px-[5px] pb-[2px] pt-0.5 bg-slate-950/95 backdrop-blur-md rounded-lg border border-slate-700/90 shadow-md text-center max-w-[92px] sm:max-w-[110px] truncate relative z-0">
-                    <span className="text-[13px] sm:text-[14px] font-bold italic uppercase tracking-tight text-white block truncate leading-tight px-[3px]">
-                      {player.lastName || player.name}
+                  {/* Player Name Pill (doar numele de familie, aproape de poză, lizibil) */}
+                  <div className="mt-0.5 px-2 py-[2px] bg-slate-950/95 backdrop-blur-md rounded-md border border-slate-700/90 shadow-md text-center max-w-[88px] sm:max-w-[108px] truncate relative z-0">
+                    <span className="text-[10px] sm:text-[11px] font-extrabold not-italic uppercase tracking-[0.06em] text-white block truncate leading-tight">
+                      {getPitchFamilyName(player)}
                     </span>
                   </div>
 
-                  {/* Puncte Live Fotbalist (strict 1x; x2 se aplică exclusiv la finalizare în clasament) */}
-                  <div className="mt-0.5 px-2 py-0.5 rounded-md bg-slate-950/90 border border-slate-700/80 shadow flex items-center gap-1">
-                    {(() => {
-                      const displayPts = getPlayerPoints(player);
-                      return (
-                        <span
-                          className={`font-mono text-[11px] font-black tracking-tight ${
-                            displayPts >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {displayPts > 0 ? '+' : ''}
-                          {displayPts}p
-                        </span>
-                      );
-                    })()}
-                  </div>
-
-                  {/* Schimbă Titular (sub puncte) */}
+                  {/* Schimbă Titular (direct sub nume, buton mai mare pentru mobil) */}
                   {!isLineupLocked && (
                     <button
                       type="button"
+                      disabled={isLineupLocked}
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveSlot({
@@ -501,10 +452,11 @@ export const TacticalPitchView: React.FC = () => {
                           playerId,
                         });
                       }}
-                      className="mt-0.5 px-2 py-[2px] rounded-full bg-slate-900/95 hover:bg-emerald-500 border border-slate-600/90 hover:border-emerald-400 text-slate-200 hover:text-slate-950 flex items-center justify-center shadow-md transition-all active:scale-95 cursor-pointer group/swap"
+                      className="mt-1 px-3 py-1 min-w-[36px] min-h-[22px] sm:min-h-[24px] rounded-full bg-slate-900/95 hover:bg-emerald-500 border border-slate-600/90 hover:border-emerald-400 text-slate-200 hover:text-slate-950 flex items-center justify-center shadow-md transition-all active:scale-95 cursor-pointer group/swap"
                       title="Schimbă titular"
+                      aria-label="Schimbă titular"
                     >
-                      <span className="text-xs font-black leading-none select-none">⇄</span>
+                      <ArrowLeftRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4]" />
                     </button>
                   )}
                 </div>
@@ -524,13 +476,13 @@ export const TacticalPitchView: React.FC = () => {
                   }}
                   className={`flex flex-col items-center group ${isLineupLocked ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}`}
                 >
-                  <div className="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full border-2 border-dashed border-rose-500/70 bg-rose-950/30 backdrop-blur-sm flex items-center justify-center text-rose-300 group-hover:border-rose-400 group-hover:text-white transition-colors shadow">
+                  <div className="relative w-[46px] h-[46px] sm:w-[50px] sm:h-[50px] aspect-square shrink-0 rounded-full border-2 border-dashed border-rose-500/70 bg-rose-950/30 backdrop-blur-sm flex items-center justify-center text-rose-300 group-hover:border-rose-400 group-hover:text-white transition-colors shadow">
                     <UserPlus className="w-4 h-4" />
                     <span className="absolute -top-1.5 -right-1.5 text-[8px] font-mono font-bold px-1 py-0.2 rounded bg-rose-600 text-white shadow ring-1 ring-rose-400">
                       -100p
                     </span>
                   </div>
-                  <span className="-mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-black/80 border border-rose-500/40 text-rose-300 relative z-0">
+                  <span className="mt-0.5 text-[9px] sm:text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-black/80 border border-rose-500/40 text-rose-300 relative z-0">
                     {slot.position === 'GK' ? 'P' : slot.position === 'DEF' ? 'D' : slot.position === 'MID' ? 'M' : 'A'}
                   </span>
                 </button>

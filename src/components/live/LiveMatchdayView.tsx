@@ -259,7 +259,7 @@ export const LiveMatchdayView: React.FC = () => {
               <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate">{player.name}</span>
               {isCaptain && (
                 <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.2 rounded-md">
-                  x2 la finalizare în clasament
+                  x2 puncte la finalizarea meciului
                 </span>
               )}
             </div>

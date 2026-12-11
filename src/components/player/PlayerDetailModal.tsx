@@ -162,29 +162,38 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
 
   const valueDiff = player.marketValue - player.previousMarketValue;
 
-  // Istoricul meciurilor reale: include atât meciuri jucate, cât și etape în care a fost rezervă neutilizată (0 minute, 0 puncte)
-  const allPastMatches: MatchHistoryItem[] = (player.matchHistory && player.matchHistory.length >= 5)
+  // Istoricul meciurilor reale (fără niciun meci inventat)
+  const allPastMatches: MatchHistoryItem[] = Array.isArray(player.matchHistory)
     ? player.matchHistory
-    : [
-        ...(player.matchHistory || []),
-        { matchday: 8, opponentClubId: 'petrolul', result: '2-0', minutesPlayed: 90, points: 26, goals: 1, assists: 0, rating: 8.1, eventsSummary: '1 gol, 4 șuturi pe poartă' },
-        { matchday: 7, opponentClubId: 'otelul', result: '1-0', minutesPlayed: 90, points: 22, goals: 0, assists: 1, rating: 7.8, eventsSummary: '1 assist decisiv, 3 recuperări' },
-        { matchday: 6, opponentClubId: 'sepsi', result: '3-1', minutesPlayed: 85, points: 31, goals: 1, assists: 1, rating: 8.6, eventsSummary: '1 gol, 1 assist, 5 pase cheie' },
-        { matchday: 5, opponentClubId: 'farul', result: '2-2', minutesPlayed: 0, points: 0, goals: 0, assists: 0, rating: 0, eventsSummary: 'Rezervă neutilizată (0p)' },
-        { matchday: 4, opponentClubId: 'uta', result: '2-1', minutesPlayed: 90, points: 24, goals: 1, assists: 0, rating: 7.9, eventsSummary: '1 gol din acțiune' },
-        { matchday: 3, opponentClubId: 'hermannstadt', result: '1-1', minutesPlayed: 78, points: 16, goals: 0, assists: 0, rating: 7.1, eventsSummary: '3 recuperări minge' },
-        { matchday: 2, opponentClubId: 'corvinul', result: '3-0', minutesPlayed: 90, points: 54, goals: 2, assists: 1, rating: 9.4, eventsSummary: '2 goluri, 1 assist, omul meciului' },
-        { matchday: 1, opponentClubId: 'botosani', result: '1-0', minutesPlayed: 45, points: 12, goals: 0, assists: 0, rating: 6.2, eventsSummary: 'Intrat la pauză, prestație modestă' },
-      ].slice(0, 10);
+    : [];
 
-  // Medie puncte pe etapă: fără zecimale, număr rotunjit
-  const totalHistoryPoints = allPastMatches.reduce((acc, m) => acc + (m.points || 0), 0);
-  const averageMatchdayPoints = allPastMatches.length > 0
-    ? Math.round(totalHistoryPoints / allPastMatches.length)
-    : Math.round(Number(player.pointsMatchday));
+  const realRecordedMatchesCount = allPastMatches.length + (player.lastMatchDetails ? 1 : 0);
+  const playedCount =
+    typeof player.matchesPlayed === 'number'
+      ? player.matchesPlayed
+      : typeof player.stats?.matches === 'number'
+      ? player.stats.matches
+      : realRecordedMatchesCount;
 
-  // Forma recentă pentru graficul cu bare (ultimele 5 etape în ordine cronologică)
+  const totalPointsDisplay = player.pointsTotal || 0;
+  const recordedMatchesPoints =
+    allPastMatches.reduce((acc, m) => acc + (m.points || 0), 0) +
+    (player.lastMatchDetails ? player.lastMatchDetails.points || 0 : 0);
+
+  // Medie puncte pe etapă: calculată exclusiv din date reale
+  const averageMatchdayPoints =
+    playedCount > 0
+      ? Math.round(
+          (typeof player.pointsTotal === 'number' ? player.pointsTotal : recordedMatchesPoints) /
+            playedCount
+        )
+      : realRecordedMatchesCount > 0
+      ? Math.round(recordedMatchesPoints / realRecordedMatchesCount)
+      : 0;
+
+  // Forma recentă pentru graficul cu bare (exclusiv din meciuri reale)
   const formMatches: FormMatchBar[] = [];
+  const lastGw = player.lastMatchDetails?.gameweek;
   if (player.lastMatchDetails) {
     const opp = resolveClub(player.lastMatchDetails?.opponentClubId);
     formMatches.push({
@@ -195,15 +204,18 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
     });
   }
 
-  allPastMatches.slice(0, 5 - formMatches.length).forEach((m) => {
-    const opp = resolveClub(m.opponentClubId);
-    formMatches.push({
-      label: `E${m.matchday}`,
-      points: m.points,
-      opponent: opp?.name || m.opponentClubId,
-      minutes: m.minutesPlayed,
+  allPastMatches
+    .filter((m) => lastGw === undefined || m.matchday !== lastGw)
+    .slice(0, 5 - formMatches.length)
+    .forEach((m) => {
+      const opp = resolveClub(m.opponentClubId);
+      formMatches.push({
+        label: `E${m.matchday}`,
+        points: m.points,
+        opponent: opp?.name || m.opponentClubId,
+        minutes: m.minutesPlayed,
+      });
     });
-  });
 
   formMatches.reverse();
 
@@ -401,7 +413,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
               </span>
               <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1">
                 <Flame className="w-3 h-3 text-amber-400 shrink-0" />
-                <span className="truncate">{allPastMatches.length} meciuri</span>
+                <span className="truncate">{playedCount} meciuri</span>
               </div>
             </div>
 
@@ -409,11 +421,11 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
             <div className="p-3 bg-slate-800/60 rounded-2xl border border-slate-800">
               <span className="text-[11px] text-slate-400 font-medium block">Puncte Totale</span>
               <span className="text-base font-bold font-mono text-white block mt-0.5">
-                {player.pointsTotal} pts
+                {totalPointsDisplay} pts
               </span>
               <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1">
                 <Award className="w-3 h-3 text-blue-400 shrink-0" />
-                <span>{player.stats.matches || 12} partide</span>
+                <span>{playedCount} partide</span>
               </div>
             </div>
           </div>
@@ -421,10 +433,10 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
           {/* 1. Bar Chart: Forma Recentă (Ultimele Etape) */}
           <RecentFormBarChart matches={formMatches} />
 
-          {/* 2. Ultimul Meci: Detaliat Granular Kickbase (Doar ultimul meci are detalii complete) */}
+          {/* 2. Ultimul Meci (Detaliat complet) */}
           <div className="space-y-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-              ⚡ Ultimul Meci (Analiză Granulară Kickbase)
+              ⚡ Ultimul Meci
             </span>
 
             {player.lastMatchDetails ? (
@@ -439,7 +451,10 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
                     </span>
                   </div>
                   <span className="font-mono font-black text-xs text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/30">
-                    +{player.lastMatchDetails.points} puncte
+                    {player.lastMatchDetails.points > 0
+                      ? `+${player.lastMatchDetails.points}`
+                      : player.lastMatchDetails.points}{' '}
+                    puncte
                   </span>
                 </div>
 
@@ -459,41 +474,46 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
                   </div>
                   <div className="p-1.5 bg-slate-950 rounded-lg border border-slate-800">
                     <span className="text-slate-400 block">Rezultat Echipă</span>
-                    <span
-                      className={`font-mono font-bold ${
-                        (player.lastMatchDetails.contextualPoints?.result || 0) > 0
+                    {(() => {
+                      const resPts = player.lastMatchDetails?.contextualPoints?.result || 0;
+                      const colorCls =
+                        resPts > 5
                           ? 'text-emerald-400'
-                          : (player.lastMatchDetails.contextualPoints?.result || 0) === 0
+                          : resPts > 0
                           ? 'text-amber-400'
-                          : 'text-rose-400'
-                      }`}
-                    >
-                      {(player.lastMatchDetails.contextualPoints?.result || 0) > 0
-                        ? `+${player.lastMatchDetails.contextualPoints.result}p (Victorie)`
-                        : (player.lastMatchDetails.contextualPoints?.result || 0) === 0
-                        ? '+5p (Egal)'
-                        : `${player.lastMatchDetails.contextualPoints?.result || -15}p (Înfrângere)`}
-                    </span>
+                          : resPts < 0
+                          ? 'text-rose-400'
+                          : 'text-slate-500';
+                      const label =
+                        resPts > 5
+                          ? `+${resPts}p (Victorie)`
+                          : resPts > 0
+                          ? `+${resPts}p (Egal)`
+                          : resPts < 0
+                          ? `${resPts}p (Înfrângere)`
+                          : '0p';
+                      return <span className={`font-mono font-bold ${colorCls}`}>{label}</span>;
+                    })()}
                   </div>
                   <div className="p-1.5 bg-slate-950 rounded-lg border border-slate-800">
                     <span className="text-slate-400 block">Puncte Acțiuni</span>
-                    <span className="font-mono font-bold text-teal-400">
-                      +{player.lastMatchDetails.breakdownPoints?.actions ?? player.lastMatchDetails.points}p
-                    </span>
+                    {(() => {
+                      const actPts =
+                        player.lastMatchDetails?.breakdownPoints?.actions ??
+                        player.lastMatchDetails?.points ??
+                        0;
+                      return (
+                        <span className="font-mono font-bold text-teal-400">
+                          {actPts > 0 ? `+${actPts}p` : `${actPts}p`}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 text-xs flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold text-amber-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                    Etapa Curentă
-                  </span>
-                  <span className="text-white font-medium">Prestație Live Kickbase</span>
-                </div>
-                <span className="font-mono font-bold text-emerald-400">
-                  +{player.pointsMatchday} pts
-                </span>
+              <div className="p-3.5 rounded-2xl bg-slate-900/70 border border-dashed border-slate-800 text-xs text-slate-400 text-center">
+                Niciun meci finalizat încă în acest sezon.
               </div>
             )}
           </div>
@@ -509,37 +529,43 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
               </span>
             </div>
 
-            <div className="space-y-1.5">
-              {allPastMatches.map((item, idx) => {
-                const oppClub = resolveClub(item.opponentClubId);
-                const perf = getPerformanceColorTier(item.points);
+            {allPastMatches.length === 0 ? (
+              <div className="p-3.5 rounded-2xl bg-slate-900/70 border border-dashed border-slate-800 text-xs text-slate-400 text-center">
+                Nicio etapă arhivată încă.
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {allPastMatches.map((item, idx) => {
+                  const oppClub = resolveClub(item.opponentClubId);
+                  const perf = getPerformanceColorTier(item.points);
 
-                return (
-                  <div
-                    key={idx}
-                    className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80 flex items-center justify-between text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono text-[10px] font-bold text-slate-400 bg-slate-950 px-1.5 py-0.2 rounded border border-slate-800 shrink-0">
-                        E{item.matchday}
-                      </span>
-                      <span className="font-medium text-white truncate">
-                        vs {oppClub?.name || item.opponentClubId}
-                      </span>
-                      <span className="text-slate-400 text-[11px] shrink-0">
-                        · {item.minutesPlayed}&apos;
-                      </span>
-                    </div>
+                  return (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80 flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-[10px] font-bold text-slate-400 bg-slate-950 px-1.5 py-0.2 rounded border border-slate-800 shrink-0">
+                          E{item.matchday}
+                        </span>
+                        <span className="font-medium text-white truncate">
+                          vs {oppClub?.name || item.opponentClubId}
+                        </span>
+                        <span className="text-slate-400 text-[11px] shrink-0">
+                          · {item.minutesPlayed}&apos;
+                        </span>
+                      </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className={`font-mono font-bold text-xs px-2 py-0.5 rounded border ${perf.badgeBg}`}>
-                        {item.points >= 0 ? `+${item.points}` : item.points}p
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`font-mono font-bold text-xs px-2 py-0.5 rounded border ${perf.badgeBg}`}>
+                          {item.points >= 0 ? `+${item.points}` : item.points}p
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Actions Bar */}
