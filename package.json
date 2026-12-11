@@ -13,7 +13,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "vite preview",
-    "test": "node --import tsx --test tests/scoringEngine.test.ts tests/formations.test.ts tests/leaderboard.test.ts tests/inviteLink.test.ts",
+    "test": "node --import tsx --test tests/scoringEngine.test.ts tests/formations.test.ts tests/leaderboard.test.ts tests/inviteLink.test.ts tests/livePoints.test.ts",
     "test:emulator": "node scripts/test-emulator.mjs",
     "functions:build": "npm --prefix functions run build",
     "functions:lint": "npm --prefix functions run lint",

@@ -1,10 +1,8 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { Player, TacticalFormation, SquadState, UserProfile } from '../../types/football';
+import { Fixture, Player, TacticalFormation, SquadState, UserProfile } from '../../types/football';
 import { FORMATIONS } from '../../data/formations';
-import {
-  CORVINUL_SPORTMONKS_PLAYER_MAP,
-} from '../../data/superligaAll16ClubsPlayers';
+import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
 import { STORAGE_KEY } from '../types';
 import {
   auth,
@@ -39,6 +37,9 @@ interface UseSquadDomainProps {
   user: UserProfile;
   setUser: React.Dispatch<React.SetStateAction<UserProfile>>;
   sportmonksScores: Map<number, number>;
+  fixtures: Fixture[];
+  sportmonksActiveMatches: any[];
+  currentRound: number | null;
   addNotification: (notif: { title: string; message: string; type: 'transfer' | 'live_event' | 'reward' | 'injury' | 'auction' }) => void;
   addNewsArticle: (art: any) => void;
   refreshSportmonksLiveScores: () => Promise<void>;
@@ -49,6 +50,9 @@ export function useSquadDomain({
   user,
   setUser,
   sportmonksScores,
+  fixtures,
+  sportmonksActiveMatches,
+  currentRound,
   addNotification,
   addNewsArticle,
   refreshSportmonksLiveScores,
@@ -447,6 +451,8 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
   const isBudgetNegative = user.budget < 0;
   const isOverdraftPenalized = isBudgetNegative;
 
+  const effectiveGameweek = seasonLockInfo.currentGameweek ?? currentRound ?? null;
+
   const rawSquadPointsMatchday = useMemo(() => {
     let pts = 0;
     const playerMap = new Map(players.map((p) => [p.id, p]));
@@ -460,9 +466,14 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
       } else {
         const player = playerMap.get(pId);
         if (player) {
-          const smId = (player.sportmonksId ? Number(player.sportmonksId) : undefined) || CORVINUL_SPORTMONKS_PLAYER_MAP[player.id];
-          const liveSmPts = smId ? sportmonksScores.get(smId) : undefined;
-          let playerPts = typeof liveSmPts === 'number' ? liveSmPts : player.pointsMatchday;
+          const fixture = findPlayerFixture(fixtures, player.clubId);
+          let playerPts = resolvePlayerCurrentMatchdayPoints({
+            player,
+            fixture,
+            currentSeasonGameweek: effectiveGameweek,
+            sportmonksScores,
+            sportmonksActiveMatches,
+          });
           if (player.id === squad.captainPlayerId) {
             playerPts *= 2;
           }
@@ -473,7 +484,7 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
 
     pts -= emptySlotsCount * 100;
     return pts;
-  }, [players, squad, sportmonksScores]);
+  }, [players, squad, sportmonksScores, fixtures, sportmonksActiveMatches, effectiveGameweek]);
 
   const squadPointsMatchday = useMemo(() => {
     if (isOverdraftPenalized) return 0;

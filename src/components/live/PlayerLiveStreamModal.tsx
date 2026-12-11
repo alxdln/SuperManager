@@ -10,11 +10,12 @@ import {
 } from '../../utils/scoringEngine';
 import { useFantasy } from '../../context/FantasyContext';
 import { LiveActionMinuteTracker } from '../../services/liveActionTracker';
-import { X, Activity, Flame, Shield, Award, AlertCircle, Clock, CheckCircle2, ChevronRight, BookOpen, Zap, FileSpreadsheet } from 'lucide-react';
+import { X, Activity, Flame, Shield, Award, AlertCircle, Clock, CheckCircle2, ChevronRight, BookOpen, FileSpreadsheet } from 'lucide-react';
 import { GoogleSheetsExportModal } from '../common/GoogleSheetsExportModal';
-import { AnimatedScoreBadge, getPointsTierColor } from '../common/AnimatedScoreBadge';
+import { AnimatedScoreBadge } from '../common/AnimatedScoreBadge';
 import { CORVINUL_SPORTMONKS_PLAYER_MAP } from '../../data/superligaAll16ClubsPlayers';
 import { mapSportmonksTeamToClubId } from '../../services/liveFootballApis';
+import { resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
 
 interface PlayerLiveStreamModalProps {
   player: Player;
@@ -36,54 +37,6 @@ const posColorMap: Record<PlayerPosition, { bg: string; text: string }> = {
   DEF: { bg: 'bg-blue-500/20 border-blue-500/40', text: 'text-blue-400' },
   MID: { bg: 'bg-emerald-500/20 border-emerald-500/40', text: 'text-emerald-400' },
   FWD: { bg: 'bg-rose-500/20 border-rose-500/40', text: 'text-rose-400' },
-};
-
-const actionLabelMap: Record<string, { label: string; icon: string; defaultPts: number }> = {
-  pass_forward: { label: 'Pase în teren advers', icon: '↗️', defaultPts: 1 },
-  key_pass: { label: 'Pase cheie (Key passes)', icon: '✨', defaultPts: 5 },
-  long_pass: { label: 'Pase lungi', icon: '📡', defaultPts: 3 },
-  assist: { label: 'Pase de gol (Assists)', icon: '🎯', defaultPts: 30 },
-  cross_successful: { label: 'Centrări reușite', icon: '💫', defaultPts: 3 },
-  shot_on_target: { label: 'Șuturi pe poartă', icon: '🔥', defaultPts: 10 },
-  goal: { label: 'Goluri marcate', icon: '⚽', defaultPts: 50 },
-  dribble_success: { label: 'Driblinguri reușite', icon: '🕺', defaultPts: 5 },
-  dispossessed: { label: 'Mingi pierdute / Deposedat', icon: '⚠️', defaultPts: -3 },
-  pass_error: { label: 'Pase greșite', icon: '', defaultPts: -1 },
-  shot_missed: { label: 'Șuturi ratate / pe lângă', icon: '💨', defaultPts: -3 },
-  big_chance_missed: { label: 'Ocazii mari ratate', icon: '😱', defaultPts: -15 },
-  penalty_won: { label: 'Penalty obținut', icon: '🌟', defaultPts: 25 },
-  penalty_missed: { label: 'Penalty ratat', icon: '🤦', defaultPts: -30 },
-  tackle: { label: 'Deposedări / Tackles', icon: '🛡️', defaultPts: 5 },
-  clearance: { label: 'Degajări din careu', icon: '🥊', defaultPts: 5 },
-  shot_blocked: { label: 'Șuturi blocate', icon: '🛑', defaultPts: 3 },
-  duel_won: { label: 'Dueluri câștigate', icon: '💪', defaultPts: 3 },
-  duel_lost: { label: 'Dueluri pierdute', icon: '📉', defaultPts: -1 },
-  interception: { label: 'Intercepții', icon: '🧱', defaultPts: 5 },
-  recovery: { label: 'Mingi recuperate', icon: '🧱', defaultPts: 3 },
-  aerial_won: { label: 'Dueluri aeriene câștigate', icon: '🦘', defaultPts: 3 },
-  aerial_lost: { label: 'Dueluri aeriene pierdute', icon: '⬇️', defaultPts: -1 },
-  goal_line_clearance: { label: 'Salvare de pe linia porții', icon: '🏰', defaultPts: 25 },
-  dribbled_past: { label: 'Driblat de adversar', icon: '🔄', defaultPts: -3 },
-  error_lead_to_goal: { label: 'Eroare gravă ce a dus la gol', icon: '💥', defaultPts: -25 },
-  foul: { label: 'Faulturi comise', icon: '🚷', defaultPts: -3 },
-  foul_drawn: { label: 'Faulturi obținute', icon: '🤕', defaultPts: 1 },
-  penalty_conceded: { label: 'Penalty comis', icon: '⛔', defaultPts: -25 },
-  yellow_card: { label: 'Cartonaș galben', icon: '🟨', defaultPts: -15 },
-  red_card: { label: 'Cartonaș roșu', icon: '🟥', defaultPts: -50 },
-  save: { label: 'Parade portar', icon: '🧤', defaultPts: 5 },
-  save_in_box: { label: 'Parade din interiorul careului', icon: '🧱', defaultPts: 10 },
-  punch: { label: 'Boxări portar', icon: '👊', defaultPts: 3 },
-  keeper_sweeper: { label: 'Ieșiri din poartă (Sweeper)', icon: '🏃', defaultPts: 5 },
-  high_claim: { label: 'Mingi aeriene prinse', icon: '👐', defaultPts: 3 },
-  clean_sheet_bonus: { label: 'Poartă intactă (Clean Sheet)', icon: '🏰', defaultPts: 30 },
-  starter_bonus: { label: 'Prezență titular', icon: '⭐', defaultPts: 5 },
-  substitute_in_bonus: { label: 'Intrat de pe bancă', icon: '🔄', defaultPts: 3 },
-  minutes_bonus: { label: 'Minute jucate', icon: '⏱️', defaultPts: 9 },
-  match_won: { label: 'Rezultat meci (Victorie)', icon: '🏆', defaultPts: 15 },
-  match_draw: { label: 'Rezultat meci (Egal)', icon: '🤝', defaultPts: 5 },
-  match_lost: { label: 'Rezultat meci (Înfrângere)', icon: '💔', defaultPts: -15 },
-  team_goal_scored: { label: 'Goluri marcate de echipă', icon: '⚽', defaultPts: 5 },
-  team_goal_conceded: { label: 'Goluri primite de echipă', icon: '💔', defaultPts: -5 },
 };
 
 // Titluri 100% în limba română pentru fiecare tip de eveniment (fără termeni în engleză)
@@ -139,14 +92,24 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
   player,
   fixture,
   isCaptain,
-  isStarter,
+  isStarter: _isStarter,
   onClose,
 }) => {
-  const { clubs, sportmonksScores, sportmonksPlayerDetails, sportmonksActiveMatches, fixtures, demoEvents, demoEventsByPlayer } = useFantasy();
+  const {
+    clubs,
+    sportmonksScores,
+    sportmonksPlayerDetails,
+    sportmonksActiveMatches,
+    fixtures,
+    demoEvents,
+    demoEventsByPlayer,
+    currentSeasonGameweek,
+    currentRound,
+  } = useFantasy();
   const resolveClub = (clubId?: string) =>
     clubId ? clubs.find((c) => c.id === clubId) || SUPERLIGA_CLUBS.find((c) => c.id === clubId) : undefined;
   // Tabul implicit este 'player' (Evenimente Live cronologice ale fotbalistului)
-  const [activeTab, setActiveTab] = useState<'player' | 'stats' | 'match' | 'rules'>('player');
+  const [activeTab, setActiveTab] = useState<'player' | 'match' | 'rules'>('player');
   const [selectedRuleCategory, setSelectedRuleCategory] = useState<string>('Pase & Atac');
   const [showSheetsModal, setShowSheetsModal] = useState<boolean>(false);
 
@@ -716,158 +679,29 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     return playerEvents.reduce((acc, ev) => acc + (ev.pointsChange || 0), 0);
   }, [playerEvents]);
 
-  // Punctajul de bază: calculat direct din Sportmonks live sau din evenimentele reale
-  const basePoints = typeof smLiveScore === 'number'
-    ? smLiveScore
-    : playerEvents.length > 0
-    ? eventsSum
-    : player.pointsMatchday;
+  const resolvedBasePoints = resolvePlayerCurrentMatchdayPoints({
+    player,
+    fixture: matchFixture,
+    currentSeasonGameweek: currentSeasonGameweek ?? currentRound ?? null,
+    sportmonksScores,
+    sportmonksActiveMatches,
+  });
+
+  // Punctajul de bază: strict 0 pentru meci neînceput (fără demo), altfel din Sportmonks/evenimente/etapa curentă
+  const basePoints =
+    !isMatchLive && !isMatchFinished && playerDemoEvents.length === 0
+      ? 0
+      : isMatchLive
+      ? typeof smLiveScore === 'number'
+        ? smLiveScore
+        : playerEvents.length > 0
+        ? eventsSum
+        : 0
+      : playerDemoEvents.length > 0
+      ? eventsSum
+      : resolvedBasePoints || (playerEvents.length > 0 ? eventsSum : 0);
   const multiplier = isCaptain ? 2 : 1;
   const totalEarned = basePoints * multiplier;
-
-  // Agregare dinamică a acțiunilor produse în teren
-  const actionCounts = useMemo(() => {
-    // 1. Dacă fotbalistul are statistici directe din Sportmonks lineups.details
-    if (smData?.details && smData.details.length > 0) {
-      const list: Array<{ type: string; count: number; totalPoints: number; ptsPer: number; label: string; icon: string }> = [];
-      for (const d of smData.details) {
-        if (d.type_id === 119 || d.type_id === 117172) continue;
-        const count = extractDetailValue(d);
-        const rule = SPORTMONKS_ACTION_LABELS[d.type_id];
-        const pts = SPORTMONKS_ACTION_POINTS[d.type_id];
-        if (rule && pts !== undefined && count > 0) {
-          list.push({
-            type: `sm_${d.type_id}`,
-            count,
-            totalPoints: count * pts,
-            ptsPer: pts,
-            label: rule.label,
-            icon: rule.icon,
-          });
-        }
-      }
-
-      // Adăugare pase greșite deduse (80 - 116) dacă nu au fost furnizate direct de API
-      const hasExplicitPassErrors = smData.details.some((d) => d.type_id === 114);
-      if (!hasExplicitPassErrors) {
-        const totPDetail = smData.details.find((d) => d.type_id === 80);
-        const accPDetail = smData.details.find((d) => d.type_id === 116 || d.type_id === 115);
-        if (totPDetail && accPDetail) {
-          const totP = extractDetailValue(totPDetail);
-          const accP = extractDetailValue(accPDetail);
-          const passErrors = Math.max(0, totP - accP);
-          if (passErrors > 0) {
-            list.push({
-              type: 'sm_114',
-              count: passErrors,
-              totalPoints: passErrors * -1,
-              ptsPer: -1,
-              label: 'Pasă Greșită',
-              icon: '',
-            });
-          }
-        }
-      }
-
-      // Adăugare bonusuri contextuale
-      if (smData.contextual) {
-        const ctx = smData.contextual;
-        if (ctx.starterBonus > 0) {
-          list.push({
-            type: 'ctx_starter',
-            count: 1,
-            totalPoints: ctx.starterBonus,
-            ptsPer: ctx.starterBonus,
-            label: isMatchStarter ? 'Prezență Titular' : 'Intrat de pe Bancă',
-            icon: isMatchStarter ? '⭐' : '🔄',
-          });
-        }
-        if (ctx.teamScoredCount && ctx.teamScoredCount > 0) {
-          list.push({
-            type: 'team_goal_scored',
-            count: ctx.teamScoredCount,
-            totalPoints: ctx.teamScoredPoints,
-            ptsPer: 5,
-            label: 'Gol marcat de echipă',
-            icon: '⚽',
-          });
-        }
-        if (ctx.teamConcededCount && ctx.teamConcededCount > 0) {
-          list.push({
-            type: 'team_goal_conceded',
-            count: ctx.teamConcededCount,
-            totalPoints: ctx.teamConcededPoints,
-            ptsPer: -5,
-            label: 'Gol primit de echipă',
-            icon: '💔',
-          });
-        }
-        if (ctx.minutesBonus > 0) {
-          list.push({
-            type: 'ctx_minutes',
-            count: 1,
-            totalPoints: ctx.minutesBonus,
-            ptsPer: ctx.minutesBonus,
-            label: `Minute jucate (${smData.minutes}')`,
-            icon: '⏱️',
-          });
-        }
-        if (ctx.cleanSheetPoints > 0) {
-          list.push({
-            type: 'ctx_cleansheet',
-            count: 1,
-            totalPoints: ctx.cleanSheetPoints,
-            ptsPer: ctx.cleanSheetPoints,
-            label: 'Poartă Intactă (Clean Sheet)',
-            icon: '🏰',
-          });
-        }
-        if (ctx.matchResultBonus && ctx.matchResultBonus !== 0) {
-          list.push({
-            type: 'ctx_result',
-            count: 1,
-            totalPoints: ctx.matchResultBonus,
-            ptsPer: ctx.matchResultBonus,
-            label: ctx.matchResultBonus > 0 ? 'Rezultat Pozitiv Echipă' : 'Rezultat Negativ Echipă',
-            icon: '🏆',
-          });
-        }
-      }
-
-      return list;
-    }
-
-    // 2. Fallback pe playerEvents (meci demo sau simulare)
-    const map = new Map<string, { count: number; totalPoints: number; ptsPer: number; label: string; icon: string }>();
-
-    playerEvents.forEach((ev) => {
-      const type = ev.type || 'unknown';
-      const meta = actionLabelMap[type] || {
-        label: ev.description?.split('–')?.[1]?.trim() || type.replace(/_/g, ' '),
-        icon: '⚡',
-        defaultPts: ev.pointsChange,
-      };
-
-      const existing = map.get(type);
-      if (existing) {
-        existing.count += 1;
-        existing.totalPoints += ev.pointsChange;
-      } else {
-        map.set(type, {
-          count: 1,
-          totalPoints: ev.pointsChange,
-          ptsPer: ev.pointsChange,
-          label: meta.label,
-          icon: meta.icon,
-        });
-      }
-    });
-
-    return Array.from(map.entries()).map(([type, data]) => ({
-      type,
-      ...data,
-    }));
-  }, [playerEvents, smData, isMatchStarter]);
 
   const getEventIcon = (type: MatchLiveEvent['type']) => {
     switch (type) {
@@ -983,8 +817,12 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                 <div className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
                   <span className="font-semibold text-slate-300">{playerClub?.name}</span>
                   <span>·</span>
-                  <span className={isMatchStarter ? 'text-emerald-400 font-bold' : 'text-slate-400 font-semibold'}>
-                    {isMatchStarter ? 'Titular' : `Rezervă (Intrat ${subInMin}')`}
+                  <span className={isMatchLive || isMatchFinished ? (isMatchStarter ? 'text-emerald-400 font-bold' : 'text-slate-400 font-semibold') : 'text-slate-400 font-semibold'}>
+                    {isMatchLive || isMatchFinished
+                      ? isMatchStarter
+                        ? 'Titular'
+                        : `Rezervă (Intrat ${subInMin}')`
+                      : 'Meci programat'}
                   </span>
                   {isCaptain && (
                     <>
@@ -1083,16 +921,6 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
             <Activity className="w-3.5 h-3.5" /> Evenimente Live ({playerEvents.length})
           </button>
           <button
-            onClick={() => setActiveTab('stats')}
-            className={`py-2 px-3 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 ${
-              activeTab === 'stats'
-                ? 'border-emerald-500 text-emerald-400'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5 text-amber-400" /> Defalcare Acțiuni &amp; Impact ({actionCounts.length})
-          </button>
-          <button
             onClick={() => setActiveTab('match')}
             className={`py-2 px-3 text-xs font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 ${
               activeTab === 'match'
@@ -1116,138 +944,6 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
 
         {/* Scrollable Events Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {activeTab === 'stats' && (
-            <div className="space-y-3">
-              {/* Sportmonks Connection Badge */}
-              <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-400">
-                    <Zap className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-black text-white block">
-                      Sportmonks v3 Lineup Stats
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      Calcul direct puncte Kickbase per acțiune statistică
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-mono text-slate-400">ID:</span>
-                  <span className="text-xs font-mono font-bold text-amber-400 bg-slate-950 px-2 py-0.5 rounded-md border border-slate-800">
-                    #{player.sportmonksId || '374921'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Contextual Match Bonuses (Clean Sheet, Starter, Result, Minutes) */}
-              <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-                    Bonusuri Contextuale Meci (Kickbase)
-                  </span>
-                  <span className="text-[9px] text-amber-400 font-mono">
-                    Acordate la final (FT)
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
-                  <div className="p-1.5 bg-slate-950 rounded-lg border border-slate-800 flex items-center justify-between">
-                    <span className="text-slate-400">Prezență:</span>
-                    <span className="font-bold text-emerald-400">{isMatchStarter ? 'Titular +5p' : 'Intrat de pe bancă +3p'}</span>
-                  </div>
-                  <div className="p-1.5 bg-slate-950 rounded-lg border border-slate-800 flex items-center justify-between">
-                    <span className="text-slate-400">Clean Sheet:</span>
-                    <span className={`font-bold ${player.position === 'GK' || player.position === 'DEF' ? 'text-blue-400' : 'text-slate-500'}`}>
-                      {player.position === 'GK' ? '+30p GK' : player.position === 'DEF' ? '+15p DEF' : 'N/A'}
-                    </span>
-                  </div>
-                  <div className="p-1.5 bg-slate-950 rounded-lg border border-slate-800 flex items-center justify-between">
-                    <span className="text-slate-400">Rezultat:</span>
-                    <span className="font-bold text-amber-400">W +15p | D +5p</span>
-                  </div>
-                  <div className="p-1.5 bg-slate-950 rounded-lg border border-slate-800 flex items-center justify-between">
-                    <span className="text-slate-400">Timp Joc:</span>
-                    <span className="font-bold text-emerald-400">+1p / 10m</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Dynamic Breakdown Grid of Specific Actions (Calculat dinamic din evenimentele reale) */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                    Defalcare Acțiuni &amp; Impact Punctaj ({posFullName})
-                  </span>
-                  <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                    {actionCounts.length} tipuri de acțiuni
-                  </span>
-                </div>
-
-                {actionCounts.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {actionCounts.map((act) => {
-                      const captainImpact = act.totalPoints * multiplier;
-                      return (
-                        <div
-                          key={act.type}
-                          className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {Boolean(act.icon) && <span className="text-sm shrink-0">{act.icon}</span>}
-                            <div className="min-w-0">
-                              <span className="text-xs font-bold text-white block truncate">{act.label}</span>
-                              <span className="text-[10px] text-slate-400 font-mono">
-                                {act.count} acțiuni × {act.ptsPer >= 0 ? `+${act.ptsPer}` : act.ptsPer}p
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="text-right shrink-0">
-                            <span
-                              className={`font-mono text-xs font-bold px-2 py-0.5 rounded-lg inline-block ${
-                                captainImpact >= 0
-                                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                  : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                              }`}
-                            >
-                              {captainImpact >= 0 ? `+${captainImpact}` : captainImpact} pts
-                            </span>
-                            {isCaptain && <span className="text-[8px] text-amber-300 font-mono block">x2 (C)</span>}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {/* Total Summary Row */}
-                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between mt-2">
-                      <span className="text-xs font-bold text-slate-300">Total Acțiuni Meci:</span>
-                      <div className="text-right">
-                        <AnimatedScoreBadge score={totalEarned} prefixPlus={true} suffix="pts" size="md" />
-                        {isCaptain && (
-                          <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
-                            ({basePoints}p x 2 Căpitan)
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-6 rounded-2xl bg-slate-950/60 border border-dashed border-slate-800 text-center space-y-2">
-                    <div className="w-10 h-10 rounded-xl bg-slate-800/80 flex items-center justify-center mx-auto text-slate-400">
-                      <Zap className="w-5 h-5 text-amber-400" />
-                    </div>
-                    <h4 className="text-xs font-bold text-white">Nicio acțiune înregistrată încă în meci</h4>
-                    <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">
-                      Fotbalistul are în acest moment <b>0 puncte</b>. Pe măsură ce meciul avansează, fiecare pasă, șut, duel sau deposedare va apărea aici contorizată în timp real.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
           {activeTab === 'player' && (
             <>
               {playerEvents.length > 0 ? (
@@ -1310,7 +1006,13 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
               ) : (
                 <div className="p-5 rounded-2xl bg-slate-800/30 border border-dashed border-slate-700 text-center space-y-2">
                   <Activity className="w-7 h-7 text-emerald-400 mx-auto animate-pulse" />
-                  <h4 className="text-xs font-bold text-white">Jucător activ pe teren</h4>
+                  <h4 className="text-xs font-bold text-white">
+                    {isMatchLive
+                      ? 'Jucător activ pe teren'
+                      : isMatchFinished
+                      ? 'Meci încheiat'
+                      : 'Meci neînceput încă'}
+                  </h4>
                   <p className="text-xs text-slate-400 leading-relaxed max-w-xs mx-auto">
                     {fixture?.isLive
                       ? `Meciul este în desfășurare (minutul ${fixture.minute}'). Toate acțiunile fotbalistului (pase cheie, șuturi, deposedări, goluri) vor genera puncte în timp real.`
@@ -1320,39 +1022,6 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   </p>
                 </div>
               )}
-
-              {/* Quick Preview Scoring Matrix for Position */}
-              <div className="p-3 bg-slate-950/60 rounded-2xl border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                    Puncte Cheie Poziție ({posFullName})
-                  </span>
-                  <button
-                    onClick={() => setActiveTab('rules')}
-                    className="text-[10px] text-emerald-400 hover:underline font-bold"
-                  >
-                    Vezi toate regulile →
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-300">
-                  <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-900 border border-slate-800/80">
-                    <span>⚽ Gol marcat</span>
-                    <span className="font-mono text-emerald-400 font-bold">+50p</span>
-                  </div>
-                  <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-900 border border-slate-800/80">
-                    <span>🎯 Pasă de gol</span>
-                    <span className="font-mono text-emerald-400 font-bold">+30p</span>
-                  </div>
-                  <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-900 border border-slate-800/80">
-                    <span>🔥 Șut pe poartă</span>
-                    <span className="font-mono text-emerald-400 font-bold">+10p</span>
-                  </div>
-                  <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-900 border border-slate-800/80">
-                    <span>🛡️ Deposedare / Int.</span>
-                    <span className="font-mono text-emerald-400 font-bold">+5p</span>
-                  </div>
-                </div>
-              </div>
             </>
           )}
 

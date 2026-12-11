@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { SUPERLIGA_CLUBS } from '../../data/superligaData';
 import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
-import { CORVINUL_SPORTMONKS_PLAYER_MAP } from '../../data/superligaAll16ClubsPlayers';
+import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
 
 export const TacticalPitchView: React.FC = () => {
   const {
@@ -29,6 +29,7 @@ export const TacticalPitchView: React.FC = () => {
     squad,
     players,
     clubs,
+    fixtures,
     changeFormation,
     assignPlayerToSlot,
     removePlayerFromSlot,
@@ -46,10 +47,12 @@ export const TacticalPitchView: React.FC = () => {
     isBudgetNegative,
     isOverdraftPenalized,
     sportmonksScores,
+    sportmonksActiveMatches,
     isLineupLocked,
     lineupLockAt,
     lockedGameweek,
     currentRound,
+    currentSeasonGameweek,
   } = useFantasy();
 
   const [activeSlot, setActiveSlot] = useState<{
@@ -99,10 +102,16 @@ export const TacticalPitchView: React.FC = () => {
 
   const captainPlayer = squad.captainPlayerId ? playerMap.get(squad.captainPlayerId) : null;
 
+  const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
+
   const getPlayerPoints = (p: Player): number => {
-    const smId = (p.sportmonksId ? Number(p.sportmonksId) : undefined) || CORVINUL_SPORTMONKS_PLAYER_MAP[p.id];
-    const liveScore = smId ? sportmonksScores.get(smId) : undefined;
-    return typeof liveScore === 'number' ? liveScore : p.pointsMatchday;
+    return resolvePlayerCurrentMatchdayPoints({
+      player: p,
+      fixture: findPlayerFixture(fixtures, p.clubId),
+      currentSeasonGameweek: effectiveGameweek,
+      sportmonksScores,
+      sportmonksActiveMatches,
+    });
   };
 
   return (

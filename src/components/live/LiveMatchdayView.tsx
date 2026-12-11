@@ -11,7 +11,6 @@ import {
   Clock,
   ChevronRight,
   Users,
-  RotateCcw,
   Sparkles,
   AlertTriangle,
   Lock,
@@ -19,7 +18,7 @@ import {
 import { formatCurrency } from '../../utils/scoringEngine';
 import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
 import { BETA_FEATURES } from '../../config/betaFlags';
-import { CORVINUL_SPORTMONKS_PLAYER_MAP } from '../../data/superligaAll16ClubsPlayers';
+import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
 
 const fullPosMap: Record<PlayerPosition, string> = {
   GK: 'PORTAR',
@@ -42,6 +41,7 @@ export const LiveMatchdayView: React.FC = () => {
     players,
     clubs,
     squad,
+    squadPointsMatchday,
     rawSquadPointsMatchday,
     isOverdraftPenalized,
     demoEvents,
@@ -53,12 +53,12 @@ export const LiveMatchdayView: React.FC = () => {
     cancelDemoMatch,
     sportmonksScores,
     sportmonksActiveMatches,
-    isSportmonksPolling,
     refreshSportmonksLiveScores,
     testFixturesEnabled,
     toggleTestFixtures,
     standings,
     currentRound,
+    currentSeasonGameweek,
     seasonName,
     nextMatch,
     hasSportmonksToken,
@@ -130,21 +130,27 @@ export const LiveMatchdayView: React.FC = () => {
   // Find user's bench players
   const benchPlayers = squad.benchPlayerIds.map((id) => playerMap.get(id)).filter(Boolean) as Player[];
 
-  // Captain player
-  const captainPlayer = squad.captainPlayerId ? playerMap.get(squad.captainPlayerId) : null;
+  const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
 
   // Helper to find what match a player is currently playing in this matchday
   const getPlayerFixture = (clubId: string): Fixture | undefined => {
-    return fixtures.find((f) => f.homeClubId === clubId || f.awayClubId === clubId);
+    return findPlayerFixture(fixtures, clubId);
   };
 
-  // Calculare punctaj curent pentru un jucător (Sportmonks live sau meci curent + multiplicator căpitan)
+  const getPlayerBaseMatchdayPoints = (p: Player): number => {
+    return resolvePlayerCurrentMatchdayPoints({
+      player: p,
+      fixture: getPlayerFixture(p.clubId),
+      currentSeasonGameweek: effectiveGameweek,
+      sportmonksScores,
+      sportmonksActiveMatches,
+    });
+  };
+
+  // Calculare punctaj curent pentru un jucător (strict din etapa curentă + multiplicator căpitan)
   const getPlayerMatchdayPoints = (p: Player): number => {
     const isCaptain = squad.captainPlayerId === p.id;
-    const smId = (p.sportmonksId ? Number(p.sportmonksId) : undefined) || CORVINUL_SPORTMONKS_PLAYER_MAP[p.id];
-    const liveSmScore = smId ? sportmonksScores.get(smId) : undefined;
-    const currentBasePts = typeof liveSmScore === 'number' ? liveSmScore : p.pointsMatchday;
-    return currentBasePts * (isCaptain ? 2 : 1);
+    return getPlayerBaseMatchdayPoints(p) * (isCaptain ? 2 : 1);
   };
 
   // Sortare Titulari descrescător după puncte (cei cu cele mai multe puncte afișați primii)
@@ -155,7 +161,7 @@ export const LiveMatchdayView: React.FC = () => {
       if (ptsB !== ptsA) return ptsB - ptsA;
       return a.name.localeCompare(b.name);
     });
-  }, [starterPlayers, sportmonksScores, squad.captainPlayerId]);
+  }, [starterPlayers, sportmonksScores, squad.captainPlayerId, fixtures, effectiveGameweek, sportmonksActiveMatches]);
 
   // Sortare Rezerve descrescător după puncte (cei cu cele mai multe puncte afișați primii)
   const sortedBenchPlayers = useMemo(() => {
@@ -165,24 +171,7 @@ export const LiveMatchdayView: React.FC = () => {
       if (ptsB !== ptsA) return ptsB - ptsA;
       return a.name.localeCompare(b.name);
     });
-  }, [benchPlayers, sportmonksScores, squad.captainPlayerId]);
-
-  // Mod de afișare pentru secțiunea Jucătorii Mei: 'sections' (Titulari / Rezerve) sau 'ranking' (Top 1-15 combinat)
-  const [squadViewMode, setSquadViewMode] = useState<'sections' | 'allRanked'>('sections');
-
-  // Toți cei 15 jucători din lot sortați descrescător după punctaj
-  const sortedAllSquadPlayers = useMemo(() => {
-    const all = [
-      ...starterPlayers.map((p) => ({ player: p, isStarter: true })),
-      ...benchPlayers.map((p) => ({ player: p, isStarter: false })),
-    ];
-    return all.sort((a, b) => {
-      const ptsA = getPlayerMatchdayPoints(a.player);
-      const ptsB = getPlayerMatchdayPoints(b.player);
-      if (ptsB !== ptsA) return ptsB - ptsA;
-      return a.player.name.localeCompare(b.player.name);
-    });
-  }, [starterPlayers, benchPlayers, sportmonksScores, squad.captainPlayerId]);
+  }, [benchPlayers, sportmonksScores, squad.captainPlayerId, fixtures, effectiveGameweek, sportmonksActiveMatches]);
 
   // Render a player card inside the "Jucătorii Tăi" section
   const renderPlayerRow = (player: Player, isStarter: boolean, rankIndex?: number) => {
@@ -197,9 +186,7 @@ export const LiveMatchdayView: React.FC = () => {
     const oppClubId = isHome ? fixture?.awayClubId : fixture?.homeClubId;
     const oppClub = resolveClub(oppClubId);
 
-    const smId = (player.sportmonksId ? Number(player.sportmonksId) : undefined) || CORVINUL_SPORTMONKS_PLAYER_MAP[player.id];
-    const liveSmScore = smId ? sportmonksScores.get(smId) : undefined;
-    const currentBasePts = typeof liveSmScore === 'number' ? liveSmScore : player.pointsMatchday;
+    const currentBasePts = getPlayerBaseMatchdayPoints(player);
     const ptsEarned = currentBasePts * (isCaptain ? 2 : 1);
     const isFinished = fixture?.isFinished;
     const hidePlayerLivePoints =
@@ -354,8 +341,8 @@ export const LiveMatchdayView: React.FC = () => {
         </div>
       )}
 
-      {/* Meciuri Live Sportmonks vs Ecran de Așteptare Standby */}
-      {sportmonksActiveMatches && sportmonksActiveMatches.length > 0 ? (
+      {/* Meciuri Live Sportmonks (doar când există meciuri live în desfășurare) */}
+      {sportmonksActiveMatches && sportmonksActiveMatches.length > 0 && (
         <div className="space-y-3">
           <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 border border-amber-500/50 shadow-xl space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
@@ -368,24 +355,14 @@ export const LiveMatchdayView: React.FC = () => {
                   </span>
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              {testFixturesEnabled && (
                 <button
-                  onClick={refreshSportmonksLiveScores}
-                  className="text-[10px] text-amber-300 hover:text-white font-mono bg-slate-800 px-2 py-0.5 rounded-md border border-slate-700 flex items-center gap-1 active:scale-95 transition-all"
-                  title="Reîmprospătează datele live"
+                  onClick={toggleTestFixtures}
+                  className="text-[10px] text-slate-400 hover:text-slate-200 bg-slate-900 px-2 py-0.5 rounded-md border border-slate-800"
                 >
-                  <RotateCcw className={`w-3 h-3 ${isSportmonksPolling ? 'animate-spin text-emerald-400' : ''}`} />
-                  <span>Sincronizează</span>
+                  Închide Test
                 </button>
-                {testFixturesEnabled && (
-                  <button
-                    onClick={toggleTestFixtures}
-                    className="text-[10px] text-slate-400 hover:text-slate-200 bg-slate-900 px-2 py-0.5 rounded-md border border-slate-800"
-                  >
-                    Închide Test
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
             {sportmonksActiveMatches.map((match: any, idx: number) => {
@@ -444,139 +421,12 @@ export const LiveMatchdayView: React.FC = () => {
             })}
           </div>
 
-          {/* Quick Action Bar for Live Matches */}
-          <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3 shadow-md flex-wrap">
-            <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-emerald-400 animate-pulse" />
-              <span className="text-xs font-bold text-slate-200">
-                Punctajele fotbaliștilor se actualizează automat prin Sportmonks v3.
-              </span>
-            </div>
-
-            <button
-              onClick={refreshSportmonksLiveScores}
-              disabled={isSyncingOverview}
-              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 inline-flex items-center gap-1.5 active:scale-95 transition-all disabled:opacity-60"
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${isSportmonksPolling || isSyncingOverview ? 'animate-spin text-emerald-400' : 'text-slate-400'}`} />
-              <span>Sincronizează Sportmonks</span>
-            </button>
-          </div>
-        </div>
-      ) : (
-        /* Standby View: Următorul Meci Programat din Sportmonks v3 */
-        <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 shadow-xl space-y-4">
-          <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-800">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 font-black text-xs uppercase tracking-wider border border-emerald-500/20">
-                SuperLiga României{nextMatch?.round ? ` · Etapa ${nextMatch.round}` : currentRound ? ` · Etapa ${currentRound}` : ''}
-              </span>
-            </div>
-            <span className="text-xs text-slate-400 font-medium flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span>Următorul Meci Programat</span>
+          {/* Info Bar for Live Matches */}
+          <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center gap-2 shadow-md">
+            <Activity className="w-4 h-4 text-emerald-400 animate-pulse shrink-0" />
+            <span className="text-xs font-bold text-slate-200">
+              Punctajele fotbaliștilor se actualizează automat prin Sportmonks v3.
             </span>
-          </div>
-
-          {nextMatch ? (
-            <div className="flex flex-col md:flex-row items-center justify-between gap-6 py-2">
-              {/* Echipele */}
-              <div className="flex items-center justify-center gap-6 w-full md:w-auto text-center">
-                <div className="flex flex-col items-center gap-1.5">
-                  {nextMatch.homeClubLogo ? (
-                    <img
-                      src={nextMatch.homeClubLogo}
-                      alt={nextMatch.homeClubName}
-                      className="w-12 h-12 rounded-2xl object-contain bg-slate-800/80 p-1.5 border border-white/10 shadow-md"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-2xl bg-slate-800 flex items-center justify-center text-white font-black text-sm shadow-md border border-white/10">
-                      {nextMatch.homeClubShort}
-                    </div>
-                  )}
-                  <span className="text-xs font-black text-white">{nextMatch.homeClubName}</span>
-                  <span className="text-[10px] text-slate-400">Gazde</span>
-                </div>
-
-                <div className="flex flex-col items-center px-3">
-                  <span className="text-xs font-black text-slate-500 uppercase tracking-widest">VS</span>
-                  <span className="text-[11px] font-mono text-emerald-400 font-bold mt-1">
-                    {nextMatch.scheduledTime}
-                  </span>
-                  <span className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[160px]">
-                    {nextMatch.stadium}
-                  </span>
-                </div>
-
-                <div className="flex flex-col items-center gap-1.5">
-                  {nextMatch.awayClubLogo ? (
-                    <img
-                      src={nextMatch.awayClubLogo}
-                      alt={nextMatch.awayClubName}
-                      className="w-12 h-12 rounded-2xl object-contain bg-slate-800/80 p-1.5 border border-white/10 shadow-md"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-2xl bg-slate-800 flex items-center justify-center text-white font-black text-sm shadow-md border border-white/10">
-                      {nextMatch.awayClubShort}
-                    </div>
-                  )}
-                  <span className="text-xs font-black text-white">{nextMatch.awayClubName}</span>
-                  <span className="text-[10px] text-slate-400">Oaspeți</span>
-                </div>
-              </div>
-
-              {/* Countdown Timer */}
-              <div className="flex flex-col items-center md:items-end">
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1.5">
-                  Timp până la start
-                </span>
-                <div className="flex items-center gap-1.5 font-mono">
-                  {Number(countdown.days) > 0 && (
-                    <>
-                      <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
-                        <span className="text-base font-black text-white">{countdown.days}</span>
-                        <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Zile</span>
-                      </div>
-                      <span className="text-slate-600 font-bold">:</span>
-                    </>
-                  )}
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
-                    <span className="text-base font-black text-white">{countdown.hours}</span>
-                    <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Ore</span>
-                  </div>
-                  <span className="text-slate-600 font-bold">:</span>
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
-                    <span className="text-base font-black text-white">{countdown.minutes}</span>
-                    <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Min</span>
-                  </div>
-                  <span className="text-slate-600 font-bold">:</span>
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
-                    <span className="text-base font-black text-emerald-400">{countdown.seconds}</span>
-                    <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Sec</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="py-4 text-center text-xs text-slate-400">
-              {!hasSportmonksToken
-                ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
-                : isSyncingOverview
-                ? 'Se sincronizează programul oficial din Sportmonks...'
-                : 'Nu există niciun meci viitor programat în acest moment. Apasă „Sincronizează Sportmonks” pentru reîmprospătare.'}
-            </div>
-          )}
-
-          {/* Bară de Acțiuni Discrete */}
-          <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-            <button
-              onClick={() => refreshSportmonksLiveScores()}
-              disabled={isSyncingOverview}
-              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 inline-flex items-center gap-1.5 active:scale-95 transition-all disabled:opacity-60"
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${isSportmonksPolling || isSyncingOverview ? 'animate-spin text-emerald-400' : 'text-slate-400'}`} />
-              <span>Sincronizează Sportmonks</span>
-            </button>
           </div>
         </div>
       )}
@@ -633,171 +483,174 @@ export const LiveMatchdayView: React.FC = () => {
         </button>
       </div>
 
-      {/* TAB 1: JUCĂTORII MEI PENTRU ETAPA CURENTĂ (CORE REQUIREMENT) */}
+      {/* TAB 1: JUCĂTORII MEI PENTRU ETAPA CURENTĂ */}
       {activeTab === 'myPlayers' && (
         <div className="space-y-4">
-          {/* Top Quick Stats Strip */}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-0.5">
-                Puncte Etapă
+          {/* Card Puncte LIVE pe lățime completă */}
+          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-center shadow-md">
+            <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+              Puncte LIVE
+            </span>
+            <AnimatedScoreBadge score={squadPointsMatchday} prefixPlus={false} suffix="pts" size="lg" />
+            {isOverdraftPenalized && (
+              <span className="text-[10px] font-bold text-amber-400 block mt-1">
+                (0 pts în clasament — sold negativ, brut: {rawSquadPointsMatchday} pts)
               </span>
-              <AnimatedScoreBadge score={rawSquadPointsMatchday} prefixPlus={false} suffix="pts" size="lg" />
-              {isOverdraftPenalized && (
-                <span className="text-[9px] font-bold text-amber-400 block mt-0.5">
-                  (0 pts în clasament)
-                </span>
-              )}
-            </div>
-
-            <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-                Titulari Ocupați
-              </span>
-              <span className="font-mono text-xl font-black text-emerald-400 block mt-0.5">
-                {starterPlayers.length}/11
-              </span>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-                Căpitan Activ
-              </span>
-              <span className="text-xs font-bold text-amber-300 truncate block mt-1">
-                {captainPlayer ? `👑 ${captainPlayer.name}` : 'Neselectat'}
-              </span>
-            </div>
+            )}
           </div>
 
-          {/* Sub-view toggle & Sorting Indicator */}
-          <div className="flex items-center justify-between gap-2 p-1.5 bg-slate-900/90 border border-slate-800 rounded-2xl flex-wrap">
-            <div className="flex items-center gap-1.5 px-1.5">
-              <span className="text-[11px] font-bold text-slate-300">Ierarhie Live:</span>
-              <span className="text-[10px] text-emerald-400 font-mono font-bold bg-emerald-950/60 border border-emerald-800/80 px-2 py-0.5 rounded-full flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Top puncte sus ⬇
-              </span>
-            </div>
-            <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800/80">
-              <button
-                onClick={() => setSquadViewMode('sections')}
-                className={`py-1 px-2.5 rounded-lg text-[10px] font-bold transition-all ${
-                  squadViewMode === 'sections'
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm font-black'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Titulari &amp; Bancă
-              </button>
-              <button
-                onClick={() => setSquadViewMode('allRanked')}
-                className={`py-1 px-2.5 rounded-lg text-[10px] font-bold transition-all ${
-                  squadViewMode === 'allRanked'
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm font-black'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Clasament Lot (1-15)
-              </button>
-            </div>
-          </div>
-
-          {squadViewMode === 'sections' ? (
-            <>
-              {/* Section: Titulari (Primul 11) - Sortați descrescător după puncte */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                      Titulari în Etapă ({starterPlayers.length}/11)
-                    </h3>
-                  </div>
-                </div>
-
-                {sortedStarterPlayers.length === 0 ? (
-                  <div className="p-6 rounded-2xl bg-slate-900/60 border border-dashed border-slate-800 text-center text-xs text-slate-400">
-                    Nu ai selectat încă niciun titular în primul 11. Mergi la secțiunea <b>Echipa</b> pentru a-ți așeza formația!
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {sortedStarterPlayers.map((p, idx) => renderPlayerRow(p, true, idx))}
-                  </div>
-                )}
+          {/* Section: Titulari (Primul 11) - Sortați descrescător după puncte */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                  Titulari în Etapă ({starterPlayers.length}/11)
+                </h3>
               </div>
+            </div>
 
-              {/* Section: Rezerve pe bancă - Sortate descrescător după puncte */}
-              {sortedBenchPlayers.length > 0 && (
-                <div className="space-y-2.5 pt-2">
-                  <div className="flex items-center justify-between px-1">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-slate-500" />
-                      <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-                        Bancă de Rezerve ({benchPlayers.length})
-                      </h3>
-                    </div>
-                    <span className="text-[11px] text-slate-500">Flux meciuri</span>
-                  </div>
+            {sortedStarterPlayers.length === 0 ? (
+              <div className="p-6 rounded-2xl bg-slate-900/60 border border-dashed border-slate-800 text-center text-xs text-slate-400">
+                Nu ai selectat încă niciun titular în primul 11. Mergi la secțiunea <b>Echipa</b> pentru a-ți așeza formația!
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {sortedStarterPlayers.map((p, idx) => renderPlayerRow(p, true, idx))}
+              </div>
+            )}
+          </div>
 
-                  <div className="space-y-2">
-                    {sortedBenchPlayers.map((p, idx) => renderPlayerRow(p, false, idx + sortedStarterPlayers.length))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            /* Mod Vizualizare: Clasament Unificat Toți Jucătorii din Lot (1 - 15) */
-            <div className="space-y-2.5">
+          {/* Section: Rezerve pe bancă - Sortate descrescător după puncte */}
+          {sortedBenchPlayers.length > 0 && (
+            <div className="space-y-2.5 pt-2">
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                    Clasament Lot ({sortedAllSquadPlayers.length} Jucători)
+                  <span className="w-2 h-2 rounded-full bg-slate-500" />
+                  <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                    Bancă de Rezerve ({benchPlayers.length})
                   </h3>
                 </div>
-                <span className="text-[11px] text-slate-400">
-                  Ordonat strict după punctaj
-                </span>
+                <span className="text-[11px] text-slate-500">Flux meciuri</span>
               </div>
 
               <div className="space-y-2">
-                {sortedAllSquadPlayers.map((item, idx) =>
-                  renderPlayerRow(item.player, item.isStarter, idx)
-                )}
+                {sortedBenchPlayers.map((p, idx) => renderPlayerRow(p, false, idx + sortedStarterPlayers.length))}
               </div>
             </div>
           )}
-
-          {/* Legendă Culori Punctaje SuperManager */}
-          <div className="p-3 bg-slate-900/80 border border-slate-800 rounded-2xl space-y-1.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-              Legendă Culori Punctaj Live
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono font-bold">
-              <div className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans font-normal">&lt; 25 pts:</span>
-                <span className="text-orange-600">Portocaliu închis</span>
-              </div>
-              <div className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans font-normal">&lt; 50 pts:</span>
-                <span className="text-yellow-400">Galben</span>
-              </div>
-              <div className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans font-normal">&lt; 100 pts:</span>
-                <span className="text-green-500">Verde normal</span>
-              </div>
-              <div className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans font-normal">≥ 100 pts:</span>
-                <span className="text-[#39ff14] drop-shadow-[0_0_6px_rgba(57,255,20,0.6)]">Verde neon</span>
-              </div>
-            </div>
-          </div>
         </div>
       )}
 
       {/* TAB 2: MECIURI ETAPĂ & SCOREBOARD */}
       {activeTab === 'fixtures' && (
         <div className="space-y-4">
+          {/* Următorul Meci Programat (mutat în tab-ul Meciuri Etapă) */}
+          {!(sportmonksActiveMatches && sportmonksActiveMatches.length > 0) && (
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 shadow-xl space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 font-black text-xs uppercase tracking-wider border border-emerald-500/20">
+                    SuperLiga României{nextMatch?.round ? ` · Etapa ${nextMatch.round}` : currentRound ? ` · Etapa ${currentRound}` : ''}
+                  </span>
+                </div>
+                <span className="text-xs text-slate-400 font-medium flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Următorul Meci Programat</span>
+                </span>
+              </div>
+
+              {nextMatch ? (
+                <div className="flex flex-col md:flex-row items-center justify-between gap-6 py-2">
+                  {/* Echipele */}
+                  <div className="flex items-center justify-center gap-6 w-full md:w-auto text-center">
+                    <div className="flex flex-col items-center gap-1.5">
+                      {nextMatch.homeClubLogo ? (
+                        <img
+                          src={nextMatch.homeClubLogo}
+                          alt={nextMatch.homeClubName}
+                          className="w-12 h-12 rounded-2xl object-contain bg-slate-800/80 p-1.5 border border-white/10 shadow-md"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-2xl bg-slate-800 flex items-center justify-center text-white font-black text-sm shadow-md border border-white/10">
+                          {nextMatch.homeClubShort}
+                        </div>
+                      )}
+                      <span className="text-xs font-black text-white">{nextMatch.homeClubName}</span>
+                      <span className="text-[10px] text-slate-400">Gazde</span>
+                    </div>
+
+                    <div className="flex flex-col items-center px-3">
+                      <span className="text-xs font-black text-slate-500 uppercase tracking-widest">VS</span>
+                      <span className="text-[11px] font-mono text-emerald-400 font-bold mt-1">
+                        {nextMatch.scheduledTime}
+                      </span>
+                      <span className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[160px]">
+                        {nextMatch.stadium}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-1.5">
+                      {nextMatch.awayClubLogo ? (
+                        <img
+                          src={nextMatch.awayClubLogo}
+                          alt={nextMatch.awayClubName}
+                          className="w-12 h-12 rounded-2xl object-contain bg-slate-800/80 p-1.5 border border-white/10 shadow-md"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-2xl bg-slate-800 flex items-center justify-center text-white font-black text-sm shadow-md border border-white/10">
+                          {nextMatch.awayClubShort}
+                        </div>
+                      )}
+                      <span className="text-xs font-black text-white">{nextMatch.awayClubName}</span>
+                      <span className="text-[10px] text-slate-400">Oaspeți</span>
+                    </div>
+                  </div>
+
+                  {/* Countdown Timer */}
+                  <div className="flex flex-col items-center md:items-end">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1.5">
+                      Timp până la start
+                    </span>
+                    <div className="flex items-center gap-1.5 font-mono">
+                      {Number(countdown.days) > 0 && (
+                        <>
+                          <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
+                            <span className="text-base font-black text-white">{countdown.days}</span>
+                            <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Zile</span>
+                          </div>
+                          <span className="text-slate-600 font-bold">:</span>
+                        </>
+                      )}
+                      <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
+                        <span className="text-base font-black text-white">{countdown.hours}</span>
+                        <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Ore</span>
+                      </div>
+                      <span className="text-slate-600 font-bold">:</span>
+                      <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
+                        <span className="text-base font-black text-white">{countdown.minutes}</span>
+                        <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Min</span>
+                      </div>
+                      <span className="text-slate-600 font-bold">:</span>
+                      <div className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-center min-w-[44px]">
+                        <span className="text-base font-black text-emerald-400">{countdown.seconds}</span>
+                        <span className="text-[8px] uppercase tracking-wider text-slate-400 block">Sec</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-4 text-center text-xs text-slate-400">
+                  {!hasSportmonksToken
+                    ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
+                    : isSyncingOverview
+                    ? 'Se sincronizează programul oficial din Sportmonks...'
+                    : 'Nu există meciuri programate momentan.'}
+                </div>
+              )}
+            </div>
+          )}
+
           {fixtures.length === 0 ? (
             <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-2">
               <p className="text-xs font-bold text-slate-300">
@@ -806,7 +659,7 @@ export const LiveMatchdayView: React.FC = () => {
               <p className="text-[11px] text-slate-400">
                 {!hasSportmonksToken
                   ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
-                  : 'Apasă „Sincronizează Sportmonks” pentru a prelua programul etapei.'}
+                  : 'Nu există meciuri programate momentan.'}
               </p>
             </div>
           ) : (
@@ -1252,7 +1105,7 @@ export const LiveMatchdayView: React.FC = () => {
 
                     <div className="text-right flex flex-col items-end">
                       <AnimatedScoreBadge score={p.pointsTotal} prefixPlus={false} suffix="pts" size="sm" />
-                      <span className="text-[10px] text-slate-400">+{p.pointsMatchday} în etapă</span>
+                      <span className="text-[10px] text-slate-400">+{getPlayerBaseMatchdayPoints(p)} în etapă</span>
                     </div>
                   </div>
                 );

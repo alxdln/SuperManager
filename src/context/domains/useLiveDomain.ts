@@ -19,7 +19,6 @@ import {
   auth,
   db,
   subscribeToLiveMatches,
-  loadGameweekFinalScores,
   subscribeToSuperligaOverview,
   syncSuperligaOverviewServer,
 } from '../../lib/firebase';
@@ -174,6 +173,8 @@ export function useLiveDomain({
       if (!auth.currentUser) {
         setSportmonksActiveMatches([]);
         setSportmonksScores(new Map());
+        setSportmonksPlayerDetails(new Map());
+        setIsSportmonksPolling(false);
         setFixtures([]);
         setStandings([]);
         setCurrentRound(null);
@@ -181,17 +182,6 @@ export function useLiveDomain({
         setNextMatch(null);
         return;
       }
-
-      loadGameweekFinalScores('gw_current').then((persisted) => {
-        if (persisted && persisted.scores && Array.isArray(persisted.matches) && persisted.matches.length > 0) {
-          const scoresMap = new Map<number, number>();
-          Object.entries(persisted.scores).forEach(([idStr, pts]) => {
-            scoresMap.set(Number(idStr), Number(pts));
-          });
-          setSportmonksScores(scoresMap);
-          setSportmonksActiveMatches(persisted.matches);
-        }
-      });
 
       SportmonksLiveService.getBackendStatus().then((status) => {
         if (status) {
@@ -214,8 +204,10 @@ export function useLiveDomain({
         if (!snapshot) return;
 
         const hasMatches = Array.isArray(snapshot.matches) && snapshot.matches.length > 0;
-        if (!hasMatches && snapshot.status === 'STANDBY') {
+        if (!hasMatches) {
           setSportmonksActiveMatches([]);
+          setSportmonksScores(new Map());
+          setSportmonksPlayerDetails(new Map());
           setIsSportmonksPolling(false);
           return;
         }
