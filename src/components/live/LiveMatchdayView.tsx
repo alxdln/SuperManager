@@ -53,6 +53,171 @@ const isSportmonksPreMatch = (match: any): boolean => {
   );
 };
 
+const formatSportmonksMatchEvent = (ev: any): {
+  minuteLabel: string;
+  label: string;
+  badge: string;
+  labelClass: string;
+  badgeClass: string;
+  detailText: string;
+} => {
+  const typeId = Number(ev?.type_id);
+  const rawCode = String(ev?.type?.code || ev?.type?.developer_name || '').toLowerCase();
+  const rawName = String(ev?.type?.name || '').toLowerCase();
+  const primaryPlayer = String(ev?.player_name || ev?.player?.display_name || '').trim();
+  const relatedPlayer = String(
+    ev?.related_player_name || ev?.related_player?.display_name || ''
+  ).trim();
+  const baseMin = Number(ev?.minute) || 0;
+  const extraMin = Number(ev?.extra_minute) || 0;
+  const minuteLabel = extraMin > 0 ? `${baseMin}+${extraMin}'` : `${baseMin}'`;
+
+  if (
+    typeId === 15 ||
+    rawCode.includes('owngoal') ||
+    rawCode.includes('own_goal') ||
+    rawName.includes('own goal')
+  ) {
+    return {
+      minuteLabel,
+      label: '⚽ Autogol',
+      badge: 'AUTOGOL',
+      labelClass: 'text-rose-300',
+      badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+      detailText: primaryPlayer || 'Jucător',
+    };
+  }
+
+  if (
+    typeId === 17 ||
+    rawCode.includes('missed_penalty') ||
+    rawCode.includes('missed-penalty') ||
+    (rawName.includes('missed') && rawName.includes('pen'))
+  ) {
+    return {
+      minuteLabel,
+      label: '❌ Penalty Ratat',
+      badge: 'RATAT',
+      labelClass: 'text-rose-300',
+      badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+      detailText: primaryPlayer || 'Jucător',
+    };
+  }
+
+  if (
+    typeId === 16 ||
+    (rawCode.includes('penalty') && !rawCode.includes('miss')) ||
+    (rawName.includes('penalty') && !rawName.includes('miss'))
+  ) {
+    return {
+      minuteLabel,
+      label: '⚽ Gol (Penalty)',
+      badge: 'PEN',
+      labelClass: 'text-emerald-300',
+      badgeClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+      detailText: primaryPlayer || 'Jucător',
+    };
+  }
+
+  if (
+    typeId === 14 ||
+    (rawCode.includes('goal') && !rawCode.includes('own')) ||
+    (rawName.includes('goal') && !rawName.includes('own'))
+  ) {
+    return {
+      minuteLabel,
+      label: '⚽ Gol',
+      badge: 'GOL',
+      labelClass: 'text-emerald-300',
+      badgeClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+      detailText: primaryPlayer
+        ? relatedPlayer
+          ? `${primaryPlayer} (assist: ${relatedPlayer})`
+          : primaryPlayer
+        : 'Jucător',
+    };
+  }
+
+  if (typeId === 18 || rawCode.includes('sub') || rawName.includes('sub')) {
+    return {
+      minuteLabel,
+      label: '🔄 Schimbare',
+      badge: 'SUB',
+      labelClass: 'text-sky-300',
+      badgeClass: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
+      detailText:
+        primaryPlayer && relatedPlayer
+          ? `${primaryPlayer} ⇄ ${relatedPlayer}`
+          : primaryPlayer || relatedPlayer || 'Jucător',
+    };
+  }
+
+  if (
+    typeId === 21 ||
+    rawCode.includes('yellowred') ||
+    rawCode.includes('yellow-red') ||
+    rawName.includes('2nd yellow') ||
+    rawName.includes('second yellow')
+  ) {
+    return {
+      minuteLabel,
+      label: '🟨🟥 Al 2-lea Galben',
+      badge: 'ROȘU',
+      labelClass: 'text-rose-300',
+      badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+      detailText: primaryPlayer || 'Jucător',
+    };
+  }
+
+  if (typeId === 20 || rawCode === 'redcard' || rawName === 'redcard' || rawName.includes('red card')) {
+    return {
+      minuteLabel,
+      label: '🟥 Cartonaș Roșu',
+      badge: 'ROȘU',
+      labelClass: 'text-rose-300',
+      badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+      detailText: primaryPlayer || 'Jucător',
+    };
+  }
+
+  if (
+    typeId === 19 ||
+    rawCode === 'yellowcard' ||
+    rawName === 'yellowcard' ||
+    rawName.includes('yellow card')
+  ) {
+    return {
+      minuteLabel,
+      label: '🟨 Cartonaș Galben',
+      badge: 'GALBEN',
+      labelClass: 'text-amber-300',
+      badgeClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+      detailText: primaryPlayer || 'Jucător',
+    };
+  }
+
+  if (typeId === 10 || rawCode === 'var' || rawName === 'var' || rawName.includes('var')) {
+    const varExtra = String(ev?.addition || ev?.info || '').trim();
+    return {
+      minuteLabel,
+      label: '📺 VAR',
+      badge: 'VAR',
+      labelClass: 'text-indigo-300',
+      badgeClass: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30',
+      detailText: [primaryPlayer, varExtra].filter(Boolean).join(' · ') || 'Verificare VAR',
+    };
+  }
+
+  return {
+    minuteLabel,
+    label: ev?.type?.name || 'Eveniment',
+    badge: 'INFO',
+    labelClass: 'text-slate-200',
+    badgeClass: 'bg-slate-800 text-slate-300 border border-slate-700',
+    detailText: primaryPlayer || 'Jucător',
+  };
+};
+
 export const LiveMatchdayView: React.FC = () => {
   const {
     user,
@@ -430,7 +595,15 @@ export const LiveMatchdayView: React.FC = () => {
                 match.scores?.find((s: any) => s.description === 'CURRENT' && (s.score?.participant === 'away' || s.participant_id === awayPart.id))?.score?.goals ??
                 match.scores?.find((s: any) => s.description === 'CURRENT')?.score?.participant2 ??
                 match.awayScore ?? 0;
-              const liveEvents = match.events || [];
+              const sortedLiveEvents = [...(Array.isArray(match.events) ? match.events : [])].sort(
+                (a: any, b: any) => {
+                  const minDiff = (Number(b?.minute) || 0) - (Number(a?.minute) || 0);
+                  if (minDiff !== 0) return minDiff;
+                  const extraDiff = (Number(b?.extra_minute) || 0) - (Number(a?.extra_minute) || 0);
+                  if (extraDiff !== 0) return extraDiff;
+                  return (Number(b?.sort_order ?? b?.id) || 0) - (Number(a?.sort_order ?? a?.id) || 0);
+                }
+              );
               const matchState = getSportmonksMatchState(match);
               const isPreMatch = isSportmonksPreMatch(match);
 
@@ -461,21 +634,36 @@ export const LiveMatchdayView: React.FC = () => {
                     </div>
                   </div>
 
-                  {liveEvents.length > 0 && (
-                    <div className="space-y-1 max-h-36 overflow-y-auto pt-2 border-t border-slate-800/80">
+                  {sortedLiveEvents.length > 0 && (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pt-2 border-t border-slate-800/80 pr-1">
                       <span className="text-[9px] font-bold uppercase text-slate-400 block">
-                        Evenimente Extrase în Direct:
+                        Evenimente Extrase în Direct ({sortedLiveEvents.length}):
                       </span>
-                      {liveEvents.slice(0, 6).map((ev: any, eIdx: number) => (
-                        <div key={ev.id || eIdx} className="text-[10px] text-slate-300 flex items-center justify-between">
-                          <span>
-                            {ev.minute}&apos; <b className="text-amber-300">{ev.type?.name || 'Eveniment'}</b> - {ev.player_name || ev.player?.display_name || 'Jucător'}
-                          </span>
-                          <span className="text-emerald-400 font-mono font-bold text-[9px] bg-slate-900 px-1 py-0.2 rounded">
-                            {ev.type?.code || 'STAT'}
-                          </span>
-                        </div>
-                      ))}
+                      {sortedLiveEvents.map((ev: any, eIdx: number) => {
+                        const formatted = formatSportmonksMatchEvent(ev);
+                        return (
+                          <div
+                            key={ev.id || eIdx}
+                            className="text-[11px] text-slate-300 flex items-center justify-between gap-2"
+                          >
+                            <span className="min-w-0 break-words leading-snug">
+                              <span className="font-mono text-slate-400 mr-1.5">
+                                {formatted.minuteLabel}
+                              </span>
+                              <b className={`${formatted.labelClass} font-bold`}>
+                                {formatted.label}
+                              </b>
+                              {' · '}
+                              <span className="text-slate-200">{formatted.detailText}</span>
+                            </span>
+                            <span
+                              className={`font-mono font-bold text-[9px] px-1.5 py-0.5 rounded shrink-0 ${formatted.badgeClass}`}
+                            >
+                              {formatted.badge}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

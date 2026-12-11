@@ -713,7 +713,7 @@ async function fetchSportmonksInplayMatches(token: string): Promise<any[]> {
   if (!token) return [];
   const url = `https://api.sportmonks.com/v3/football/livescores/inplay?api_token=${encodeURIComponent(
     token
-  )}&include=participants;scores;state;events;lineups.details;lineups.player;periods`;
+  )}&include=participants;scores;state;events.type;lineups.details;lineups.player;periods`;
 
   const response = await fetch(url, {
     method: 'GET',
@@ -1046,7 +1046,7 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
     const roundNum = parseInt(String(roundObj.name || ''), 10) || 1;
     const roundUrl = `https://api.sportmonks.com/v3/football/rounds/${roundObj.id}?api_token=${encodeURIComponent(
       token
-    )}&include=fixtures.participants;fixtures.scores;fixtures.state;fixtures.venue;fixtures.events;fixtures.periods`;
+    )}&include=fixtures.participants;fixtures.scores;fixtures.state;fixtures.venue;fixtures.events.type;fixtures.periods`;
     const roundBody = await fetchSportmonksJson(roundUrl);
     const rawFixtures: any[] = Array.isArray(roundBody?.data?.fixtures)
       ? roundBody.data.fixtures
