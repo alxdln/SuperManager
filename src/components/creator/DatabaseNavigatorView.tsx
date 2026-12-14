@@ -491,22 +491,29 @@ export const DatabaseNavigatorView: React.FC<DatabaseNavigatorViewProps> = () =>
     if (!deleteManagerConfirm) return;
     const target = deleteManagerConfirm;
     setIsDeletingManager(true);
-    // Optimistic removal: instantly removes the manager from UI table
-    setManagers((prev) =>
-      prev.filter(
-        (m) =>
-          m.id !== target.id &&
-          m.email.toLowerCase() !== target.email.toLowerCase()
-      )
-    );
     try {
-      await deleteFirestoreUserAccount(target.id, target.email);
-    } catch (e) {
-      console.error('Error deleting manager:', e);
-    } finally {
+      const ok = await deleteFirestoreUserAccount(target.id, target.email);
+      if (!ok) {
+        throw new Error('Contul de manager nu a putut fi șters de pe server.');
+      }
+      setManagers((prev) =>
+        prev.filter(
+          (m) =>
+            m.id !== target.id &&
+            m.email.toLowerCase() !== target.email.toLowerCase()
+        )
+      );
+      showToast(`Contul „${target.name || target.email}” a fost șters complet.`, 'success');
       setDeleteManagerConfirm(null);
+      await reloadManagers();
+    } catch (e: any) {
+      console.error('Error deleting manager:', e);
+      const errMsg =
+        e?.message || 'Eroare la ștergerea contului de manager. Verifică drepturile de admin.';
+      showToast(errMsg, 'error');
+      setDeleteManagerConfirm(null);
+    } finally {
       setIsDeletingManager(false);
-      reloadManagers();
     }
   };
 

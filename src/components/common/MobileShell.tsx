@@ -66,7 +66,7 @@ const ModalLoadingFallback: React.FC = () => (
 );
 
 export const MobileShell: React.FC = () => {
-  const { user, isAuthenticated, unreadNotificationsCount, isLiveMatchWindow, isAdmin } = useFantasy();
+  const { user, isAuthenticated, isAuthLoading, unreadNotificationsCount, isLiveMatchWindow, isAdmin } = useFantasy();
 
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -116,6 +116,11 @@ export const MobileShell: React.FC = () => {
   // Animated Splash Screen (650ms only once per tab session)
   if (showSplash) {
     return <SplashScreen onFinish={handleFinishSplash} />;
+  }
+
+  // Wait for initial Firebase Auth + Firestore user profile resolution before rendering Login/Onboarding
+  if (isAuthLoading) {
+    return <ViewLoadingFallback fullScreen />;
   }
 
   // Creator OS mode for verified admins (checked before starterPackClaimed so admins are not trapped on Step 1)

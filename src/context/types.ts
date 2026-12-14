@@ -30,6 +30,7 @@ export interface FantasyContextType {
   user: UserProfile;
   setUser: Dispatch<SetStateAction<UserProfile>>;
   isAuthenticated: boolean;
+  isAuthLoading: boolean;
   isAdmin: boolean;
   authInitError: string | null;
   retryAuthInit: () => Promise<void>;

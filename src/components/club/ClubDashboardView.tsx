@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
 import { LeagueMember, LeagueNewsArticle, Transaction } from '../../types/football';
 import { formatCurrency } from '../../utils/scoringEngine';
@@ -289,6 +289,26 @@ function mapTransactionToTransferNews(
   };
 }
 
+export function formatRelativeTimeRo(
+  timestamp?: number,
+  fallbackLabel?: string,
+  nowMs: number = Date.now()
+): string {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) {
+    const cleanFallback = String(fallbackLabel || '').trim();
+    if (!cleanFallback || cleanFallback.toLowerCase() === 'chiar acum') {
+      return 'în ligă';
+    }
+    return cleanFallback;
+  }
+
+  const diffMs = Math.max(0, nowMs - timestamp);
+  if (diffMs < 60_000) return 'chiar acum';
+  if (diffMs < 3_600_000) return `acum ${Math.floor(diffMs / 60_000)} min`;
+  if (diffMs < 86_400_000) return `acum ${Math.floor(diffMs / 3_600_000)}h`;
+  return `acum ${Math.floor(diffMs / 86_400_000)}z`;
+}
+
 export const ClubDashboardView: React.FC = () => {
   const {
     user,
@@ -303,6 +323,14 @@ export const ClubDashboardView: React.FC = () => {
 
   const [feedFilter, setFeedFilter] = useState<'all' | 'transfers' | 'members'>('all');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const leagueCode = user.leagueCode || leagueSettings?.leagueCode || '';
   const leagueName = leagueSettings?.leagueName || (user.leagueId ? 'Liga Mea' : 'Fără ligă');
@@ -612,7 +640,7 @@ export const ClubDashboardView: React.FC = () => {
                     </div>
 
                     <span className="text-slate-500 font-mono shrink-0">
-                      {item.date}
+                      {formatRelativeTimeRo(item.timestamp, item.date, nowMs)}
                     </span>
                   </div>
 

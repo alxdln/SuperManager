@@ -12,6 +12,8 @@ import {
   extractDetailValue,
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
+  computeTeamGoalsOnPitch,
+  shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
   type ScoringPlayerPosition,
@@ -24,6 +26,8 @@ export {
   extractDetailValue,
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
+  computeTeamGoalsOnPitch,
+  shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
 };
@@ -238,6 +242,8 @@ interface BuiltFixturePlayerStats {
       wasSubstitutedOut?: boolean;
       subInMinute?: number | null;
       subOutMinute?: number | null;
+      teamGoalsScoredOnPitch?: number;
+      teamGoalsConcededOnPitch?: number;
       details: any[];
       teamId: number | string | null;
       actionTimeline?: GranularActionEntry[];
@@ -350,7 +356,13 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
   const fixtureId =
     match?.id !== undefined && match?.id !== null ? String(match.id).trim() : '';
   const homeParticipantId =
-    match?.participants?.find((p: any) => p.meta?.location === 'home')?.id ?? match?.homeTeamId;
+    match?.participants?.find((p: any) => p.meta?.location === 'home')?.id ??
+    match?.participants?.[0]?.id ??
+    match?.homeTeamId;
+  const awayParticipantId =
+    match?.participants?.find((p: any) => p.meta?.location === 'away')?.id ??
+    match?.participants?.[1]?.id ??
+    match?.awayTeamId;
 
   const ownGoalsBySmId = new Map<number, number>();
   const subInMinuteByPlayerId = new Map<number, number>();
@@ -451,6 +463,17 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
 
     const teamGoalsFor = isHome ? homeGoals : awayGoals;
     const teamGoalsAgainst = isHome ? awayGoals : homeGoals;
+    const resolvedPlayerTeamId =
+      entry.team_id ?? (isHome ? homeParticipantId : awayParticipantId) ?? null;
+    const { scoredOnPitch, concededOnPitch } = computeTeamGoalsOnPitch(
+      rawEvents,
+      resolvedPlayerTeamId,
+      isStarter,
+      subInMinute,
+      subOutMinute,
+      teamGoalsFor,
+      teamGoalsAgainst
+    );
     const position = (entry.position as PlayerPosition) || inferPositionFromSportmonksLineup(entry);
 
     const actionPts = minutesPlayed > 0 ? calculateLivePointsFromSportmonksServer(details) : 0;
@@ -462,6 +485,8 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       teamGoalsFor,
       teamGoalsAgainst,
       isFinished: isFT,
+      teamGoalsScoredOnPitch: scoredOnPitch,
+      teamGoalsConcededOnPitch: concededOnPitch,
     });
 
     const totalPoints = minutesPlayed > 0 ? actionPts + contextual.totalContextualPoints : 0;
@@ -474,6 +499,8 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       wasSubstitutedOut,
       subInMinute,
       subOutMinute,
+      teamGoalsScoredOnPitch: scoredOnPitch,
+      teamGoalsConcededOnPitch: concededOnPitch,
       fixtureId: fixtureId || null,
       teamId: entry.team_id ?? null,
       details,
@@ -492,6 +519,8 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       wasSubstitutedOut,
       subInMinute,
       subOutMinute,
+      teamGoalsScoredOnPitch: scoredOnPitch,
+      teamGoalsConcededOnPitch: concededOnPitch,
       details,
       teamId: entry.team_id ?? null,
     };
@@ -992,7 +1021,8 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
     return nA - nB;
   });
 
-  const activeRound =
+  const nowMs = Date.now();
+  const candidateRound =
     sortedRounds.find((r) => Boolean(r.is_current)) ||
     sortedRounds.find((r) => !r.finished) ||
     sortedRounds[sortedRounds.length - 1] ||
@@ -1013,12 +1043,27 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
       .sort((a, b) => (a.kickoffTimestamp || 0) - (b.kickoffTimestamp || 0));
   };
 
+  let activeRound = candidateRound;
   let displayRoundNumber = activeRound
     ? parseInt(String(activeRound.name || ''), 10) || 1
     : null;
-  let displayFixtures = activeRound ? await fetchRoundFixtures(activeRound) : [];
+  let displayFixtures: ReturnType<typeof normalizeSportmonksFixtureServer>[] = [];
 
-  const nowMs = Date.now();
+  const candidateIdx = candidateRound ? sortedRounds.indexOf(candidateRound) : -1;
+  if (candidateIdx > 0) {
+    const prevRound = sortedRounds[candidateIdx - 1];
+    const prevFixtures = await fetchRoundFixtures(prevRound);
+    if (shouldKeepRoundActive(prevFixtures, nowMs)) {
+      activeRound = prevRound;
+      displayRoundNumber = parseInt(String(prevRound.name || ''), 10) || 1;
+      displayFixtures = prevFixtures;
+    } else {
+      displayFixtures = activeRound ? await fetchRoundFixtures(activeRound) : [];
+    }
+  } else {
+    displayFixtures = activeRound ? await fetchRoundFixtures(activeRound) : [];
+  }
+
   const findNextUpcoming = (list: ReturnType<typeof normalizeSportmonksFixtureServer>[]) =>
     list.find(
       (f) =>
@@ -1044,10 +1089,7 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
         nextRoundFixtures.find((f) => !f.isFinished && !f._isCancelledOrPostponed) ||
         null;
 
-      const activeFixtures = displayFixtures.filter((f) => !f._isCancelledOrPostponed);
-      const allActiveFinished =
-        activeFixtures.length > 0 && activeFixtures.every((f) => f.isFinished);
-      if (allActiveFinished || displayFixtures.length === 0) {
+      if (!shouldKeepRoundActive(displayFixtures, nowMs)) {
         displayRoundNumber =
           parseInt(String(nextRound.name || ''), 10) ||
           (displayRoundNumber ? displayRoundNumber + 1 : 1);
@@ -1534,6 +1576,8 @@ export interface FinalizeMatchPlayerInput {
   minutesPlayed?: number;
   isStarter?: boolean;
   wasSubstitutedOut?: boolean;
+  teamGoalsScoredOnPitch?: number;
+  teamGoalsConcededOnPitch?: number;
   actionPoints?: number;
   sportmonksDetails?: Array<{ type_id: number; data?: { value?: any }; value?: any }>;
   events?: Array<{ minute: number; description: string; points: number }>;
@@ -2022,6 +2066,8 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
         let minutesPlayed = 0;
         let isStarter = false;
         let wasSubstitutedOut = false;
+        let teamGoalsScoredOnPitch: number | undefined = undefined;
+        let teamGoalsConcededOnPitch: number | undefined = undefined;
         let details: any[] = [];
         let explicitActionPoints: number | undefined = undefined;
 
@@ -2038,6 +2084,12 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
                 : 0;
             isStarter = Boolean(smEntry.isStarter);
             wasSubstitutedOut = Boolean(smEntry.wasSubstitutedOut);
+            if (typeof smEntry.teamGoalsScoredOnPitch === 'number') {
+              teamGoalsScoredOnPitch = smEntry.teamGoalsScoredOnPitch;
+            }
+            if (typeof smEntry.teamGoalsConcededOnPitch === 'number') {
+              teamGoalsConcededOnPitch = smEntry.teamGoalsConcededOnPitch;
+            }
             details = Array.isArray(smEntry.details) ? smEntry.details : [];
           }
         } else {
@@ -2046,6 +2098,12 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
             minutesPlayed = admEntry.minutesPlayed!;
             isStarter = Boolean(admEntry.isStarter);
             wasSubstitutedOut = Boolean(admEntry.wasSubstitutedOut);
+            if (typeof admEntry.teamGoalsScoredOnPitch === 'number') {
+              teamGoalsScoredOnPitch = admEntry.teamGoalsScoredOnPitch;
+            }
+            if (typeof admEntry.teamGoalsConcededOnPitch === 'number') {
+              teamGoalsConcededOnPitch = admEntry.teamGoalsConcededOnPitch;
+            }
             details = Array.isArray(admEntry.sportmonksDetails) ? admEntry.sportmonksDetails : [];
             explicitActionPoints = admEntry.actionPoints;
           }
@@ -2072,6 +2130,8 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
             teamGoalsFor,
             teamGoalsAgainst,
             isFinished: true,
+            ...(typeof teamGoalsScoredOnPitch === 'number' ? { teamGoalsScoredOnPitch } : {}),
+            ...(typeof teamGoalsConcededOnPitch === 'number' ? { teamGoalsConcededOnPitch } : {}),
           });
 
           if (details.length > 0) {

@@ -11,7 +11,7 @@ import {
   signInWithPopup,
   sendPasswordResetEmail,
 } from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, collection, getDocs } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions, handleFirestoreError, OperationType } from './app';
 import { UserMembership } from '../../types/football';
@@ -492,12 +492,13 @@ export async function updateUserProfileOnServer(params: {
 }
 
 export async function deleteFirestoreUserAccount(userId: string, _email: string): Promise<boolean> {
-  try {
-    const docRef1 = doc(db, 'users', userId);
-    await deleteDoc(docRef1);
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `users/${userId}`);
-    return false;
+  const callable = httpsCallable<
+    { targetUserId: string },
+    { success: boolean; deletedUserId: string }
+  >(functions, 'deleteUserAccountAdmin');
+  const response = await callable({ targetUserId: userId });
+  if (!response.data?.success) {
+    throw new Error('Ștergerea contului pe server nu a reușit.');
   }
+  return true;
 }

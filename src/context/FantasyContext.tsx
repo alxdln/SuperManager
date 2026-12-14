@@ -127,6 +127,7 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     user: authDomain.user,
     setUser: authDomain.setUser,
     isAuthenticated: authDomain.isAuthenticated,
+    isAuthLoading: authDomain.isAuthLoading,
     isAdmin: authDomain.isAdmin,
     authInitError: authDomain.authInitError,
     retryAuthInit: authDomain.retryAuthInit,

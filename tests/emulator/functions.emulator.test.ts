@@ -6507,6 +6507,13 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
         pointsMatchday: 0,
       });
 
+      const goalEvent = {
+        id: 8800,
+        type_id: 14,
+        minute: 75,
+        player_id: starterSm,
+        participant_id: 501,
+      };
       const subEvent = {
         id: 8801,
         type_id: 18,
@@ -6532,7 +6539,16 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
               { description: 'CURRENT', score: { participant: 'home', goals: 1 } },
               { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
             ],
-            events: [subEvent],
+            events: [
+              {
+                id: 8799,
+                type_id: 14,
+                minute: 20,
+                player_id: starterSm,
+                participant_id: 501,
+              },
+              subEvent,
+            ],
             lineups: [
               {
                 player_id: starterSm,
@@ -6554,11 +6570,11 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       });
       assert.equal(liveRes.data.success, true);
 
-      // Live:
-      // Titular schimbat: +5 (titular) - 1 (schimbat) + 5 (gol echipa) = 9p
-      // Rezerva intrata: +1 (sub in) + 5 (gol echipa) = 6p
+      // Live (golul a fost în min 20, înainte ca rezerva să intre în min 70):
+      // Titular schimbat: +5 (titular) - 1 (schimbat) + 5 (gol echipa min 20) = 9p
+      // Rezerva intrata min 70: +1 (sub in) + 0 (golul din min 20 nu era pe teren) = 1p
       assert.equal(liveRes.data.scores[String(starterSm)], 9);
-      assert.equal(liveRes.data.scores[String(reserveSm)], 6);
+      assert.equal(liveRes.data.scores[String(reserveSm)], 1);
 
       const statsSnap = await adminDb.collection('fixture_player_stats').doc(subFixId).get();
       assert.equal(statsSnap.exists, true);
@@ -6579,7 +6595,7 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       );
       assert.equal(liveCurrentSnap.data()?.playerDetails?.[String(reserveSm)]?.subInMinute, 70);
 
-      // Finalizare FT pe baza aceluiasi meci cu type_id: 18
+      // Finalizare FT pe baza aceluiasi meci cu gol în min 75 (când titularul ieșise la 70' și rezerva era pe teren!)
       const finalizeFn = httpsCallable<any, any>(clientFunctions, 'finalizeMatchdayScores');
       const finRes = await finalizeFn({
         fixtureId: subFixId,
@@ -6600,7 +6616,7 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
             { description: 'CURRENT', score: { participant: 'home', goals: 1 } },
             { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
           ],
-          events: [subEvent],
+          events: [subEvent, goalEvent],
           lineups: [
             {
               player_id: starterSm,
@@ -6621,19 +6637,261 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       });
       assert.equal(finRes.data.success, true);
 
-      // Titular schimbat la FT: +5 (titular) - 1 (schimbat) + 7 (70') + 15 (victorie) + 5 (gol echipa) = 31p
-      // Rezerva intrata la FT: +1 (sub in) + 2 (20') + 15 (victorie) + 5 (gol echipa) = 23p
-      assert.equal(finRes.data.finalizedPlayerPoints[starterPlayerId], 31);
+      // Titular schimbat la 70', gol la 75': +5 (titular) - 1 (schimbat) + 7 (70') + 15 (victorie) + 0 (gol la 75' după ieșire) = 26p
+      // Rezerva intrata la 70', gol la 75': +1 (sub in) + 2 (20') + 15 (victorie) + 5 (gol echipa la 75') = 23p
+      assert.equal(finRes.data.finalizedPlayerPoints[starterPlayerId], 26);
       assert.equal(finRes.data.finalizedPlayerPoints[reservePlayerId], 23);
 
       const starterDoc = await adminDb.collection('all_players').doc(starterPlayerId).get();
       assert.equal(starterDoc.data()?.lastMatchDetails?.wasSubstitutedOut, true);
       assert.equal(starterDoc.data()?.lastMatchDetails?.contextualPoints?.subOut, -1);
-      assert.equal(starterDoc.data()?.lastMatchDetails?.points, 31);
+      assert.equal(starterDoc.data()?.lastMatchDetails?.points, 26);
 
       const reserveDoc = await adminDb.collection('all_players').doc(reservePlayerId).get();
       assert.equal(reserveDoc.data()?.lastMatchDetails?.contextualPoints?.starter, 1);
       assert.equal(reserveDoc.data()?.lastMatchDetails?.points, 23);
+    });
+
+    it('POZITIV: rezerva intrata la pauza (min 46) dupa 3 goluri in repriza 1 NU primeste +15p (live + finalizare FT)', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const pass = 'Parola123!';
+      const tag = `ht_sub_${Date.now()}`;
+      const adminCred = await createUserWithEmailAndPassword(
+        clientAuth,
+        `${tag}_admin@supermanager.ro`,
+        pass
+      );
+      await adminDb.collection('admins').doc(adminCred.user.uid).set({
+        role: 'admin',
+        createdAt: new Date().toISOString(),
+      });
+
+      const fixNumId = 997899;
+      const fixId = String(fixNumId);
+      const subSm = 772002;
+      const subPlayerId = `${tag}_arad_mid`;
+      const gw = 23;
+
+      await adminDb.collection('app_settings').doc('season').set({ currentGameweek: gw }, { merge: true });
+      await adminDb.collection('fixture_player_stats').doc(fixId).delete();
+      await adminDb.collection('all_players').doc(subPlayerId).set({
+        id: subPlayerId,
+        name: 'Ofri Arad Test',
+        clubId: 'fcsb',
+        position: 'MID',
+        sportmonksId: subSm,
+        pointsTotal: 0,
+        pointsMatchday: 0,
+      });
+
+      const firstHalfGoalsAndSub = [
+        { id: 9101, type_id: 14, minute: 10, participant_id: 501 },
+        { id: 9102, type_id: 14, minute: 25, participant_id: 501 },
+        { id: 9103, type_id: 14, minute: 40, participant_id: 501 },
+        { id: 9104, type_id: 18, minute: 46, player_id: subSm, related_player_id: 772001 },
+      ];
+
+      const refreshFn = httpsCallable<any, any>(clientFunctions, 'refreshLiveMatches');
+      const liveRes = await refreshFn({
+        source: 'emulator_ht_sub_test',
+        mockMatches: [
+          {
+            id: fixNumId,
+            league_id: 474,
+            state: { developer_name: 'INPLAY_2ND_HALF', short_name: '2H' },
+            periods: [{ ticking: true, minutes: 50 }],
+            participants: [
+              { id: 501, name: 'FCSB', meta: { location: 'home' } },
+              { id: 502, name: 'Sepsi OSK', meta: { location: 'away' } },
+            ],
+            scores: [
+              { description: 'CURRENT', score: { participant: 'home', goals: 3 } },
+              { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+            ],
+            events: firstHalfGoalsAndSub,
+            lineups: [
+              {
+                player_id: subSm,
+                team_id: 501,
+                type_id: 12,
+                position: 'MID',
+                details: [
+                  { type_id: 119, value: 4 },
+                  { type_id: 116, value: 2 }, // 2 pase corecte (+2p)
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      assert.equal(liveRes.data.success, true);
+      // +1p sub-in + 2p (2 pase) + 0p goluri repriza 1 = 3p (NU 18p!)
+      assert.equal(liveRes.data.scores[String(subSm)], 3);
+
+      const finalizeFn = httpsCallable<any, any>(clientFunctions, 'finalizeMatchdayScores');
+      const finRes = await finalizeFn({
+        fixtureId: fixId,
+        gameweek: gw,
+        homeClubId: 'fcsb',
+        awayClubId: 'sepsi',
+        homeScore: 3,
+        awayScore: 0,
+        mockFixture: {
+          id: fixNumId,
+          league_id: 474,
+          state: { state: 'FT', short_name: 'FT', developer_name: 'FT' },
+          participants: [
+            { id: 501, name: 'FCSB', meta: { location: 'home' } },
+            { id: 502, name: 'Sepsi OSK', meta: { location: 'away' } },
+          ],
+          scores: [
+            { description: 'CURRENT', score: { participant: 'home', goals: 3 } },
+            { description: 'CURRENT', score: { participant: 'away', goals: 0 } },
+          ],
+          events: firstHalfGoalsAndSub,
+          lineups: [
+            {
+              player_id: subSm,
+              team_id: 501,
+              type_id: 12,
+              position: 'MID',
+              details: [
+                { type_id: 119, value: 45 },
+                { type_id: 116, value: 2 },
+              ],
+            },
+          ],
+        },
+      });
+      assert.equal(finRes.data.success, true);
+      // La FT: +1p (sub-in) + 2p (2 pase) + 4p (45') + 15p (victorie) + 0p (fără +15p din R1) = 22p
+      assert.equal(finRes.data.finalizedPlayerPoints[subPlayerId], 22);
+    });
+
+    it('deleteUserAccountAdmin: blocheaza non-admin / auto-stergere si curata complet contul tintit', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const pass = 'Parola123!';
+      const tag = `del_usr_${Date.now()}`;
+      const deleteFn = httpsCallable<any, any>(clientFunctions, 'deleteUserAccountAdmin');
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+
+      // 1. Cream cont tinta
+      const targetCred = await createUserWithEmailAndPassword(
+        clientAuth,
+        `${tag}_target@supermanager.ro`,
+        pass
+      );
+      const targetUid = targetCred.user.uid;
+      await initUserFn({ name: 'Target Manager', teamName: 'Target FC' });
+
+      // Non-admin NU poate apela deleteUserAccountAdmin -> permission-denied
+      await assert.rejects(
+        () => deleteFn({ targetUserId: targetUid }),
+        (err: any) => err?.code === 'functions/permission-denied'
+      );
+
+      // 2. Cream admin si populam date legate de targetUid
+      const adminCred = await createUserWithEmailAndPassword(
+        clientAuth,
+        `${tag}_admin@supermanager.ro`,
+        pass
+      );
+      const adminUid = adminCred.user.uid;
+      await initUserFn({ name: 'Admin Delete', teamName: 'Admin Delete FC' });
+      await adminDb.collection('admins').doc(adminUid).set({
+        role: 'admin',
+        createdAt: new Date().toISOString(),
+      });
+
+      const lgId = `${tag}_lg`;
+      await adminDb.collection('users').doc(targetUid).set({ leagueId: lgId }, { merge: true });
+      await adminDb.collection('league_members').doc(`${lgId}_${targetUid}`).set({
+        id: `${lgId}_${targetUid}`,
+        leagueId: lgId,
+        userId: targetUid,
+      });
+      await adminDb.collection('squads').doc(targetUid).set({
+        userId: targetUid,
+        leagueId: lgId,
+        startingSlots: { gk: 'p_del_1' },
+        benchPlayerIds: ['p_del_2'],
+      });
+      await adminDb
+        .collection('leagues')
+        .doc(lgId)
+        .collection('owned_players')
+        .doc('p_del_1')
+        .set({ playerId: 'p_del_1', ownerId: targetUid });
+      await adminDb
+        .collection('leagues')
+        .doc(lgId)
+        .collection('owned_players')
+        .doc('p_other_keep')
+        .set({ playerId: 'p_other_keep', ownerId: adminUid });
+      await adminDb.collection('transfer_market').doc(`${lgId}_p_del_1`).set({
+        leagueId: lgId,
+        playerId: 'p_del_1',
+        sellerId: targetUid,
+      });
+      await adminDb.collection('market_bids').doc('item1_' + targetUid).set({
+        itemId: 'item1',
+        bidderId: targetUid,
+        sellerId: 'superliga_lpf',
+        amount: 500_000,
+      });
+      await adminDb.collection('league_requests').doc(`${lgId}_${targetUid}`).set({
+        leagueId: lgId,
+        userId: targetUid,
+        status: 'pending',
+      });
+
+      // Auto-stergerea adminului e blocata -> failed-precondition
+      await assert.rejects(
+        () => deleteFn({ targetUserId: adminUid }),
+        (err: any) => err?.code === 'functions/failed-precondition'
+      );
+
+      // Adminul sterge contul tinta
+      const res = await deleteFn({ targetUserId: targetUid });
+      assert.equal(res.data.success, true);
+      assert.equal(res.data.deletedUserId, targetUid);
+
+      assert.equal((await adminDb.collection('users').doc(targetUid).get()).exists, false);
+      assert.equal((await adminDb.collection('squads').doc(targetUid).get()).exists, false);
+      assert.equal(
+        (await adminDb.collection('league_members').doc(`${lgId}_${targetUid}`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc('p_del_1').get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc('p_other_keep').get()).exists,
+        true
+      );
+      assert.equal(
+        (await adminDb.collection('transfer_market').doc(`${lgId}_p_del_1`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('market_bids').doc('item1_' + targetUid).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('league_requests').doc(`${lgId}_${targetUid}`).get()).exists,
+        false
+      );
     });
   });
 });

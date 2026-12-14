@@ -295,6 +295,8 @@ export function useLiveDomain({
                   wasSubstitutedOut?: boolean;
                   subInMinute?: number | null;
                   subOutMinute?: number | null;
+                  teamGoalsScoredOnPitch?: number;
+                  teamGoalsConcededOnPitch?: number;
                   details?: any[];
                   actionTimeline?: GranularActionEntry[];
                   teamId?: number | string | null;
@@ -321,6 +323,12 @@ export function useLiveDomain({
                   teamGoalsFor,
                   teamGoalsAgainst,
                   isFinished: true,
+                  ...(typeof entry.teamGoalsScoredOnPitch === 'number'
+                    ? { teamGoalsScoredOnPitch: entry.teamGoalsScoredOnPitch }
+                    : {}),
+                  ...(typeof entry.teamGoalsConcededOnPitch === 'number'
+                    ? { teamGoalsConcededOnPitch: entry.teamGoalsConcededOnPitch }
+                    : {}),
                 });
 
                 if (!nextScores.has(smId)) {

@@ -13,6 +13,8 @@ import {
 import {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
+  computeTeamGoalsOnPitch,
+  shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   SPORTMONKS_OWN_GOAL_TYPE_ID as SERVER_OWN_GOAL_TYPE_ID,
 } from '../functions/src/sportmonksScoring.ts';
@@ -512,6 +514,127 @@ describe('SuperManager Scoring Engine Tests', () => {
         { minute: 40, typeId: 114, pts: -1 },
         { minute: 40, typeId: 114, pts: -1 },
       ]);
+    });
+  });
+
+  describe('computeTeamGoalsOnPitch (Team Goal Interval for Substitutes)', () => {
+    it('awards 0 team goal points to a half-time substitute when all 3 goals happened in the 1st half (10, 25, 40)', () => {
+      const firstHalfGoals = [
+        { id: 1, type_id: 14, minute: 10, participant_id: 501 },
+        { id: 2, type_id: 14, minute: 25, participant_id: 501 },
+        { id: 3, type_id: 16, minute: 40, participant_id: 501 },
+      ];
+      const res = computeTeamGoalsOnPitch(firstHalfGoals, 501, false, 46, null, 3, 0);
+      assert.deepEqual(res, { scoredOnPitch: 0, concededOnPitch: 0 });
+
+      const ctx = calculateContextualPointsServer({
+        position: 'MID',
+        minutesPlayed: 45,
+        isStarter: false,
+        teamGoalsFor: 3,
+        teamGoalsAgainst: 0,
+        isFinished: false,
+        teamGoalsScoredOnPitch: res.scoredOnPitch,
+        teamGoalsConcededOnPitch: res.concededOnPitch,
+      });
+      // Doar +1p intrat de pe bancă (fără +15p din cele 3 goluri din prima repriză)
+      assert.equal(ctx.starterBonus, 1);
+      assert.equal(ctx.teamScoredPoints, 0);
+      assert.equal(ctx.totalContextualPoints, 1);
+    });
+
+    it('awards +5p for a goal scored after sub-in (min 60) and ignores 1st half goals', () => {
+      const events = [
+        { id: 1, type_id: 14, minute: 10, participant_id: 501 },
+        { id: 2, type_id: 14, minute: 25, participant_id: 501 },
+        { id: 3, type_id: 14, minute: 40, participant_id: 501 },
+        { id: 4, type_id: 14, minute: 60, participant_id: 501 },
+        { id: 5, type_id: 15, minute: 72, participant_id: 501 }, // autogol propriu -> gol primit de echipa 501
+      ];
+      const res = computeTeamGoalsOnPitch(events, 501, false, 46, null, 4, 1);
+      assert.deepEqual(res, { scoredOnPitch: 1, concededOnPitch: 1 });
+    });
+
+    it('excludes goals scored after a starter is substituted out (min 85 > subOut 70)', () => {
+      const events = [
+        { id: 1, type_id: 14, minute: 22, participant_id: 501 },
+        { id: 2, type_id: 14, minute: 85, participant_id: 501 },
+        { id: 3, type_id: 17, minute: 88, participant_id: 501 }, // penalty ratat - nu e gol
+      ];
+      const res = computeTeamGoalsOnPitch(events, 501, true, null, 70, 2, 0);
+      assert.deepEqual(res, { scoredOnPitch: 1, concededOnPitch: 0 });
+    });
+
+    it('returns 0/0 for substitute with known subInMinute when events lack goal details', () => {
+      const res = computeTeamGoalsOnPitch([], 501, false, 46, null, 3, 0);
+      assert.deepEqual(res, { scoredOnPitch: 0, concededOnPitch: 0 });
+    });
+  });
+
+  describe('shouldKeepRoundActive (Round Transition Guard + 18h Grace)', () => {
+    const HOUR_MS = 60 * 60 * 1000;
+    const nowMs = Date.UTC(2026, 11, 14, 18, 0, 0);
+
+    it('keeps Round 19 active when 6 matches are FT, 1 is postponed (POSTP), and 1 is scheduled Monday evening (NS)', () => {
+      const fixtures = [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          isFinished: true,
+          isLive: false,
+          _isCancelledOrPostponed: false,
+          kickoffTimestamp: nowMs - (48 - i * 4) * HOUR_MS,
+        })),
+        {
+          isFinished: false,
+          isLive: false,
+          _isCancelledOrPostponed: true, // Arges vs Craiova amanat
+          kickoffTimestamp: nowMs - 24 * HOUR_MS,
+        },
+        {
+          isFinished: false,
+          isLive: false,
+          _isCancelledOrPostponed: false, // Otelul vs Petrolul luni seara
+          kickoffTimestamp: nowMs + 2 * HOUR_MS,
+        },
+      ];
+      assert.equal(shouldKeepRoundActive(fixtures, nowMs), true);
+    });
+
+    it('keeps Round 19 active within 18h grace window after the last active match ended (3h ago)', () => {
+      const fixtures = [
+        ...Array.from({ length: 7 }, (_, i) => ({
+          isFinished: true,
+          isLive: false,
+          _isCancelledOrPostponed: false,
+          // Ultimul meci a inceput acum 5h (s-a terminat acum ~3h)
+          kickoffTimestamp: nowMs - (i === 6 ? 5 : 24 + i) * HOUR_MS,
+        })),
+        {
+          isFinished: false,
+          isLive: false,
+          isPostponed: true, // amanat
+          kickoffTimestamp: nowMs - 24 * HOUR_MS,
+        },
+      ];
+      assert.equal(shouldKeepRoundActive(fixtures, nowMs), true);
+    });
+
+    it('advances cleanly to Round 20 after 18h grace window passed (last match ended 24h ago), ignoring postponed matches', () => {
+      const fixtures = [
+        ...Array.from({ length: 7 }, (_, i) => ({
+          isFinished: true,
+          isLive: false,
+          _isCancelledOrPostponed: false,
+          // Ultimul meci a inceput acum 26h (s-a terminat acum ~24h > 18h)
+          kickoffTimestamp: nowMs - (26 + i * 3) * HOUR_MS,
+        })),
+        {
+          isFinished: false,
+          isLive: false,
+          _isCancelledOrPostponed: true, // POSTP nu blocheaza etapa 20
+          kickoffTimestamp: nowMs - 24 * HOUR_MS,
+        },
+      ];
+      assert.equal(shouldKeepRoundActive(fixtures, nowMs), false);
     });
   });
 });

@@ -31,6 +31,7 @@ interface UseAuthDomainProps {
 export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedExtraMembers }: UseAuthDomainProps) {
   const [user, setUser] = useState<UserProfile>(INITIAL_GUEST_USER);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [authInitError, setAuthInitError] = useState<string | null>(null);
 
@@ -130,13 +131,17 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
     }
 
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        await initAuthenticatedUser(fbUser);
-      } else {
-        setAuthInitError(null);
-        setUser(INITIAL_GUEST_USER);
-        setIsAuthenticated(false);
-        setIsAdmin(false);
+      try {
+        if (fbUser) {
+          await initAuthenticatedUser(fbUser);
+        } else {
+          setAuthInitError(null);
+          setUser(INITIAL_GUEST_USER);
+          setIsAuthenticated(false);
+          setIsAdmin(false);
+        }
+      } finally {
+        setIsAuthLoading(false);
       }
     });
 
@@ -606,6 +611,7 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
     setUser,
     isAuthenticated,
     setIsAuthenticated,
+    isAuthLoading,
     isAdmin,
     setIsAdmin,
     authInitError,

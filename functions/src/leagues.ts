@@ -1,7 +1,8 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
 import { StartingLineupSlot } from './lineup.js';
-import { getOwnedSquadIds } from './ownership.js';
+import { getOwnedSquadIds, ownedPlayersCollection } from './ownership.js';
 import {
   prepareStarterCatalogBeforeTx,
   generateStarterSquadForLeagueInTx,
@@ -1171,4 +1172,112 @@ export const updateUserProfileServer = onCall<
       teamName: nextTeamName,
     };
   });
+});
+
+/**
+ * Șterge complet un cont de manager (exclusiv admini `admins/{uid}`):
+ * - curăță `users/{targetUserId}`, `squads/{targetUserId}`, `league_members`, `owned_players`,
+ *   listările din `transfer_market`, ofertele din `market_bids` și cererile din `league_requests`;
+ * - șterge contul din Firebase Auth (tratând `auth/user-not-found` ca succes).
+ */
+export const deleteUserAccountAdmin = onCall<
+  { targetUserId: string },
+  Promise<{ success: boolean; deletedUserId: string }>
+>({ region: 'europe-west1', cors: true }, async (request) => {
+  const callerUid = request.auth?.uid;
+  if (!callerUid) {
+    throw new HttpsError('unauthenticated', 'Trebuie să fii autentificat.');
+  }
+
+  const firestore = db();
+  const adminSnap = await firestore.collection('admins').doc(callerUid).get();
+  if (!adminSnap.exists) {
+    throw new HttpsError(
+      'permission-denied',
+      'Doar administratorii autorizați pot șterge conturi de manager.'
+    );
+  }
+
+  const targetUserId =
+    typeof request.data?.targetUserId === 'string' ? request.data.targetUserId.trim() : '';
+  if (!targetUserId) {
+    throw new HttpsError('invalid-argument', 'targetUserId este obligatoriu.');
+  }
+
+  if (targetUserId === callerUid) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Nu îți poți șterge propriul cont de administrator.'
+    );
+  }
+
+  const userRef = firestore.collection('users').doc(targetUserId);
+  const squadRef = firestore.collection('squads').doc(targetUserId);
+  const [userSnap, squadSnap] = await Promise.all([userRef.get(), squadRef.get()]);
+
+  const userData = userSnap.exists ? (userSnap.data() as Partial<StoredUserRecord>) : null;
+  const squadData = squadSnap.exists ? squadSnap.data() : null;
+  const leagueId = String(userData?.leagueId || squadData?.leagueId || '').trim();
+
+  const refsToDelete = new Map<string, FirebaseFirestore.DocumentReference>();
+  const addRef = (ref: FirebaseFirestore.DocumentReference) => {
+    refsToDelete.set(ref.path, ref);
+  };
+
+  if (leagueId) {
+    addRef(firestore.collection('league_members').doc(`${leagueId}_${targetUserId}`));
+    const ownedSnap = await ownedPlayersCollection(firestore, leagueId)
+      .where('ownerId', '==', targetUserId)
+      .get();
+    ownedSnap.forEach((docSnap) => addRef(docSnap.ref));
+  }
+
+  const [
+    memberByUserSnap,
+    listingsSnap,
+    bidsByBidderSnap,
+    bidsBySellerSnap,
+    joinRequestsSnap,
+  ] = await Promise.all([
+    firestore.collection('league_members').where('userId', '==', targetUserId).get(),
+    firestore.collection('transfer_market').where('sellerId', '==', targetUserId).get(),
+    firestore.collection('market_bids').where('bidderId', '==', targetUserId).get(),
+    firestore.collection('market_bids').where('sellerId', '==', targetUserId).get(),
+    firestore.collection('league_requests').where('userId', '==', targetUserId).get(),
+  ]);
+
+  memberByUserSnap.forEach((docSnap) => addRef(docSnap.ref));
+  listingsSnap.forEach((docSnap) => addRef(docSnap.ref));
+  bidsByBidderSnap.forEach((docSnap) => addRef(docSnap.ref));
+  bidsBySellerSnap.forEach((docSnap) => addRef(docSnap.ref));
+  joinRequestsSnap.forEach((docSnap) => addRef(docSnap.ref));
+
+  addRef(squadRef);
+  addRef(userRef);
+
+  const allRefs = Array.from(refsToDelete.values());
+  const BATCH_CHUNK = 450;
+  for (let i = 0; i < allRefs.length; i += BATCH_CHUNK) {
+    const batch = firestore.batch();
+    for (const ref of allRefs.slice(i, i + BATCH_CHUNK)) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  try {
+    await getAuth().deleteUser(targetUserId);
+  } catch (authErr: any) {
+    if (authErr?.code !== 'auth/user-not-found') {
+      throw new HttpsError(
+        'internal',
+        authErr?.message || 'Datele din Firestore au fost curățate, dar ștergerea din Firebase Auth a eșuat.'
+      );
+    }
+  }
+
+  return {
+    success: true,
+    deletedUserId: targetUserId,
+  };
 });

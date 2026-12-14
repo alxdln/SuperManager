@@ -471,3 +471,123 @@ export function calculateContextualPointsServer(params: {
     breakdown,
   };
 }
+
+export function computeTeamGoalsOnPitch(
+  matchEvents: any[],
+  playerTeamId: number | string | null | undefined,
+  isStarter: boolean,
+  subInMinute: number | null,
+  subOutMinute: number | null,
+  fallbackGoalsFor: number,
+  fallbackGoalsAgainst: number
+): { scoredOnPitch: number; concededOnPitch: number } {
+  const safeGoalsFor = Math.max(0, Number(fallbackGoalsFor) || 0);
+  const safeGoalsAgainst = Math.max(0, Number(fallbackGoalsAgainst) || 0);
+  const hasSubOut = typeof subOutMinute === 'number' && subOutMinute > 0;
+
+  // Un titular care NU a fost schimbat a fost pe teren tot meciul:
+  // primește întotdeauna scorul real al echipei chiar dacă un eveniment din `events` lipsește.
+  if (isStarter && !hasSubOut) {
+    return {
+      scoredOnPitch: safeGoalsFor,
+      concededOnPitch: safeGoalsAgainst,
+    };
+  }
+
+  const onPitchStart = isStarter
+    ? 1
+    : typeof subInMinute === 'number' && subInMinute > 0
+    ? subInMinute
+    : null;
+  const onPitchEnd = hasSubOut ? subOutMinute! : 999;
+
+  const eventsList = Array.isArray(matchEvents) ? matchEvents : [];
+  const goalEvents = eventsList.filter((ev) => {
+    const tid = Number(ev?.type_id);
+    const evCode = String(
+      ev?.type?.code || ev?.type_code || ev?.type?.developer_name || ev?.type?.name || ''
+    ).toLowerCase();
+    if (tid === 17 || evCode.includes('miss')) return false;
+    return tid === 14 || tid === 15 || tid === 16 || evCode.includes('goal');
+  });
+
+  const hasTeamId =
+    playerTeamId !== null && playerTeamId !== undefined && String(playerTeamId).trim() !== '';
+  const totalGoals = safeGoalsFor + safeGoalsAgainst;
+
+  if (hasTeamId && (goalEvents.length > 0 || totalGoals === 0)) {
+    if (!isStarter && onPitchStart === null) {
+      return { scoredOnPitch: 0, concededOnPitch: 0 };
+    }
+    const effectiveStart = onPitchStart ?? 1;
+    let scoredOnPitch = 0;
+    let concededOnPitch = 0;
+    for (const ev of goalEvents) {
+      const goalMin = Number(ev?.minute) || 1;
+      if (goalMin < effectiveStart || goalMin > onPitchEnd) continue;
+      const tid = Number(ev?.type_id);
+      const evCode = String(
+        ev?.type?.code || ev?.type_code || ev?.type?.developer_name || ev?.type?.name || ''
+      ).toLowerCase();
+      const isOwnGoal = tid === 15 || evCode.includes('own');
+      const byMyTeam = String(ev?.participant_id) === String(playerTeamId);
+      if ((byMyTeam && !isOwnGoal) || (!byMyTeam && isOwnGoal)) {
+        scoredOnPitch += 1;
+      } else {
+        concededOnPitch += 1;
+      }
+    }
+    return { scoredOnPitch, concededOnPitch };
+  }
+
+  if (totalGoals === 0) {
+    return { scoredOnPitch: 0, concededOnPitch: 0 };
+  }
+
+  if (isStarter) {
+    return {
+      scoredOnPitch: safeGoalsFor,
+      concededOnPitch: safeGoalsAgainst,
+    };
+  }
+
+  if (subInMinute !== null) {
+    return { scoredOnPitch: 0, concededOnPitch: 0 };
+  }
+
+  return {
+    scoredOnPitch: safeGoalsFor,
+    concededOnPitch: safeGoalsAgainst,
+  };
+}
+
+export function shouldKeepRoundActive(
+  fixtures: Array<{
+    isFinished?: boolean;
+    isLive?: boolean;
+    _isCancelledOrPostponed?: boolean;
+    isPostponed?: boolean;
+    kickoffTimestamp?: number;
+  }>,
+  nowMs: number = Date.now(),
+  postRoundGraceMs: number = 18 * 60 * 60 * 1000
+): boolean {
+  if (!Array.isArray(fixtures) || fixtures.length === 0) return false;
+
+  const activeFixtures = fixtures.filter(
+    (f) => !f?._isCancelledOrPostponed && !f?.isPostponed
+  );
+  if (activeFixtures.length === 0) return false;
+  if (activeFixtures.some((f) => Boolean(f?.isLive))) return true;
+  if (activeFixtures.some((f) => !f?.isFinished)) return true;
+
+  const lastKickoffMs = Math.max(
+    ...activeFixtures.map((f) => Number(f?.kickoffTimestamp) || 0)
+  );
+  const lastMatchEndMs = lastKickoffMs + 2 * 60 * 60 * 1000;
+  if (lastKickoffMs > 0 && nowMs < lastMatchEndMs + postRoundGraceMs) {
+    return true;
+  }
+
+  return false;
+}

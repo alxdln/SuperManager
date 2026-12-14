@@ -51,6 +51,7 @@ export {
   saveStarterSquad,
   updateLeagueSettingsServer,
   updateUserProfileServer,
+  deleteUserAccountAdmin,
 } from './leagues.js';
 
 export {
