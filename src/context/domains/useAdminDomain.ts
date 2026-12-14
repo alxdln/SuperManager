@@ -25,6 +25,7 @@ import { formatFullCurrency } from '../../utils/scoringEngine';
 
 const CATALOG_SYNC_TTL_MS = 30 * 60 * 1000;
 const CATALOG_SYNCED_AT_KEY = `${STORAGE_KEY}_catalog_synced_at`;
+const PLAYERS_CACHE_KEY = `${STORAGE_KEY}_players_v3`;
 
 function scheduleIdleStorageWrite(fn: () => void): void {
   if (typeof window === 'undefined') return;
@@ -44,7 +45,7 @@ function persistPlayersCatalogAsync(
 ): void {
   scheduleIdleStorageWrite(() => {
     try {
-      localStorage.setItem(`${STORAGE_KEY}_players_v2`, JSON.stringify(list));
+      localStorage.setItem(PLAYERS_CACHE_KEY, JSON.stringify(list));
       if (options?.clearOverrides) {
         localStorage.removeItem('supermanager_player_overrides');
       }
@@ -63,7 +64,7 @@ function hasFreshCachedCatalog(currentPlayersCount: number): boolean {
     const rawSyncedAt = Number(localStorage.getItem(CATALOG_SYNCED_AT_KEY) || '0');
     if (!Number.isFinite(rawSyncedAt) || rawSyncedAt <= 0) return false;
     if (Date.now() - rawSyncedAt >= CATALOG_SYNC_TTL_MS) return false;
-    const saved = localStorage.getItem(`${STORAGE_KEY}_players_v2`);
+    const saved = localStorage.getItem(PLAYERS_CACHE_KEY);
     if (!saved) return false;
     const parsed = JSON.parse(saved);
     return Array.isArray(parsed) && parsed.length > 50;
@@ -146,59 +147,40 @@ export function useAdminDomain({
       }
     })();
 
-    const map = new Map<string, Player>();
-    const sanitizeDemoPlayer = (p: Player): Player => ({
-      ...p,
-      pointsMatchday: 0,
-      pointsTotal: 0,
-      totalSeasonPoints: 0,
-      lastMatchPoints: 0,
-      lastMatchDetails: null,
-      matchHistory: [],
-    });
-
-    ALL_16_SUPERLIGA_PLAYERS.forEach((p) => {
-      if (p && p.id) map.set(p.id, sanitizeDemoPlayer(p));
-    });
-
     try {
       localStorage.removeItem(`${STORAGE_KEY}_players`);
+      localStorage.removeItem(`${STORAGE_KEY}_players_v2`);
     } catch { /* ignore */ }
 
-    const saved = localStorage.getItem(`${STORAGE_KEY}_players_v2`);
-    if (saved) {
-      try {
+    let parsedCache: Player[] | null = null;
+    try {
+      const saved = localStorage.getItem(PLAYERS_CACHE_KEY);
+      if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length >= 20) {
-          parsed.forEach((p) => {
-            if (p && p.id) {
-              const exist = map.get(p.id);
-              const hasRealFinalizedMatch = Boolean(p.lastMatchDetails?.finalizedAt);
-              const safePointsMatchday = hasRealFinalizedMatch ? p.pointsMatchday ?? 0 : 0;
-              const safePointsTotal = hasRealFinalizedMatch ? p.pointsTotal ?? 0 : 0;
-              if (exist) {
-                map.set(p.id, {
-                  ...exist,
-                  ...p,
-                  pointsMatchday: safePointsMatchday,
-                  pointsTotal: safePointsTotal,
-                  sportmonksId: exist.sportmonksId || CORVINUL_SPORTMONKS_PLAYER_MAP[p.id] || p.sportmonksId,
-                  clubId: exist.clubId || p.clubId,
-                  name: exist.name || p.name,
-                  position: exist.position || p.position,
-                });
-              } else {
-                map.set(p.id, {
-                  ...p,
-                  pointsMatchday: safePointsMatchday,
-                  pointsTotal: safePointsTotal,
-                });
-              }
-            }
-          });
+          parsedCache = parsed;
         }
-      } catch (e) { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+
+    if (!parsedCache) {
+      try {
+        localStorage.removeItem(CATALOG_SYNCED_AT_KEY);
+      } catch { /* ignore */ }
+      return [];
     }
+
+    const map = new Map<string, Player>();
+    parsedCache.forEach((p) => {
+      if (p && p.id) {
+        const hasRealFinalizedMatch = Boolean(p.lastMatchDetails?.finalizedAt);
+        map.set(p.id, {
+          ...p,
+          pointsMatchday: hasRealFinalizedMatch ? p.pointsMatchday ?? 0 : 0,
+          pointsTotal: hasRealFinalizedMatch ? p.pointsTotal ?? 0 : 0,
+        });
+      }
+    });
 
     localCustom.forEach((p) => {
       if (p && p.id) {
@@ -605,6 +587,7 @@ export function useAdminDomain({
       localStorage.removeItem('supermanager_deleted_player_ids');
       localStorage.removeItem('supermanager_player_overrides');
       localStorage.removeItem(`${STORAGE_KEY}_players_v2`);
+      localStorage.removeItem(PLAYERS_CACHE_KEY);
       localStorage.removeItem(CATALOG_SYNCED_AT_KEY);
       localStorage.removeItem(`${STORAGE_KEY}_unified_market`);
     } catch {
@@ -628,6 +611,7 @@ export function useAdminDomain({
     try {
       localStorage.removeItem('supermanager_player_overrides');
       localStorage.removeItem(`${STORAGE_KEY}_players_v2`);
+      localStorage.removeItem(PLAYERS_CACHE_KEY);
       localStorage.removeItem(CATALOG_SYNCED_AT_KEY);
       localStorage.removeItem(`${STORAGE_KEY}_unified_market`);
     } catch {

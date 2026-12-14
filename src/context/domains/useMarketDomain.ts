@@ -591,6 +591,8 @@ export function useMarketDomain({
     try {
       localStorage.removeItem('supermanager_player_overrides');
       localStorage.removeItem(`${STORAGE_KEY}_players_v2`);
+      localStorage.removeItem(`${STORAGE_KEY}_players_v3`);
+      localStorage.removeItem(`${STORAGE_KEY}_catalog_synced_at`);
     } catch {
       /* ignore */
     }
