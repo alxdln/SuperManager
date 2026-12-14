@@ -197,6 +197,19 @@ describe('Reguli Firestore (conform specificatiei)', () => {
     test('NEGATIV: adminul nu poate modifica bugetul din client', async () => {
       await assertFails(updateDoc(doc(admin(), 'users', 'alice'), { budget: 1 }));
     });
+    test('POZITIV: proprietarul isi poate actualiza shortlistPlayerIds (<= 100 elemente)', async () => {
+      await assertSucceeds(updateDoc(doc(alice(), 'users', 'alice'), { shortlistPlayerIds: ['p1', 'p2'] }));
+      const max100 = Array.from({ length: 100 }, (_, i) => `p_${i}`);
+      await assertSucceeds(updateDoc(doc(alice(), 'users', 'alice'), { shortlistPlayerIds: max100 }));
+    });
+    test('NEGATIV: alt utilizator nu poate modifica shortlistPlayerIds', async () => {
+      await assertFails(updateDoc(doc(bob(), 'users', 'alice'), { shortlistPlayerIds: ['p1'] }));
+    });
+    test('NEGATIV: shortlistPlayerIds cu peste 100 elemente sau tip invalid este refuzat', async () => {
+      const over100 = Array.from({ length: 101 }, (_, i) => `p_${i}`);
+      await assertFails(updateDoc(doc(alice(), 'users', 'alice'), { shortlistPlayerIds: over100 }));
+      await assertFails(updateDoc(doc(alice(), 'users', 'alice'), { shortlistPlayerIds: 'p1' as any }));
+    });
   });
 
   describe('users: citire si stergere', () => {

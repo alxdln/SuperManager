@@ -24,6 +24,7 @@ import {
   Plus,
   Users,
   RefreshCw,
+  Star,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -35,6 +36,8 @@ export const TransferMarketView: React.FC = () => {
     activeClubs,
     squad,
     unifiedMarketItems,
+    shortlistPlayerIds,
+    toggleShortlistPlayer,
     placeMarketOffer,
     withdrawMarketOffer,
     createMemberListing,
@@ -50,8 +53,8 @@ export const TransferMarketView: React.FC = () => {
     isBudgetNegative,
   } = useFantasy();
 
-  // Top Tabs: Cumpără vs Vinde
-  const [activeMainTab, setActiveMainTab] = useState<'buy' | 'sell'>('buy');
+  // Top Tabs: Cumpără vs Vinde vs Shortlist
+  const [activeMainTab, setActiveMainTab] = useState<'buy' | 'sell' | 'shortlist'>('buy');
 
   // Search & Filter state for Cumpără tab
   const [searchQuery, setSearchQuery] = useState('');
@@ -125,6 +128,11 @@ export const TransferMarketView: React.FC = () => {
 
   // Listings available to buy (excluding players listed by current user's club, newest first)
   const buyableMarketItems = sortedMarketItems.filter((item) => item.sellerId !== user.id);
+
+  // Shortlisted players (preserving shortlist order)
+  const shortlistPlayers = shortlistPlayerIds
+    .map((id) => players.find((p) => p.id === id))
+    .filter((p): p is Player => Boolean(p));
 
   // Initialize bid inputs when items change (starting from user's active bid or leagueBaseOffer)
   useEffect(() => {
@@ -387,33 +395,45 @@ export const TransferMarketView: React.FC = () => {
         </button>
       </div>
 
-      {/* Main Top Navigation Tabs: Cumpără vs Vinde */}
-      <div className="flex items-center gap-1.5 p-1 bg-slate-900 border border-slate-800 rounded-2xl shadow-md">
+      {/* Main Top Navigation Tabs: Cumpără vs Vinde vs Shortlist */}
+      <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-2xl shadow-md">
         <button
           onClick={() => setActiveMainTab('buy')}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+          className={`flex-1 py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer ${
             activeMainTab === 'buy'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Store className="w-4 h-4" />
+          <Store className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           <span>Cumpără ({buyableMarketItems.length})</span>
         </button>
 
         <button
           onClick={() => setActiveMainTab('sell')}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 relative ${
+          className={`flex-1 py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 relative whitespace-nowrap cursor-pointer ${
             activeMainTab === 'sell'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Tag className="w-4 h-4" />
-          <span>Vinde ({myListings.length} listate)</span>
+          <Tag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span>Vinde ({myListings.length})</span>
           {myListings.length > 0 && (
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping absolute top-2 right-4" />
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping absolute top-1.5 right-2" />
           )}
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab('shortlist')}
+          className={`flex-1 py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer ${
+            activeMainTab === 'shortlist'
+              ? 'bg-amber-400 text-slate-950 shadow-md shadow-amber-400/20'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Star className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeMainTab === 'shortlist' ? 'fill-slate-950' : ''}`} />
+          <span>Shortlist ({shortlistPlayers.length})</span>
         </button>
       </div>
 
@@ -1114,6 +1134,134 @@ export const TransferMarketView: React.FC = () => {
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 3: SHORTLIST (Jucători urmăriți + status activ pe piață)              */}
+      {/* ========================================================================= */}
+      {activeMainTab === 'shortlist' && (
+        <div className="space-y-3">
+          {shortlistPlayers.length === 0 ? (
+            <div className="p-8 bg-slate-900/70 border border-slate-800 rounded-3xl text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-400">
+                <Star className="w-6 h-6" />
+              </div>
+              <h3 className="text-sm font-bold text-white">Shortlist gol</h3>
+              <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">
+                Nu ai niciun jucător în Shortlist. Deschide profilul oricărui jucător și apasă pe ⭐ pentru a-l urmări.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {shortlistPlayers.map((p) => {
+                const club =
+                  clubs.find((c) => c.id === p.clubId) ||
+                  SUPERLIGA_CLUBS.find((c) => c.id === p.clubId);
+                const posBadge = getPositionBadge(p.position);
+                const matchesPlayed =
+                  typeof p.matchesPlayed === 'number'
+                    ? p.matchesPlayed
+                    : typeof p.stats?.matches === 'number'
+                    ? p.stats.matches
+                    : (Array.isArray(p.matchHistory) ? p.matchHistory.length : 0) +
+                      (p.lastMatchDetails ? 1 : 0);
+                const avgPts = matchesPlayed > 0 ? ((p.pointsTotal || 0) / matchesPlayed).toFixed(1) : '0.0';
+                const activeListing = buyableMarketItems.find((item) => item.playerId === p.id);
+
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => setSelectedPlayerForDetail(p)}
+                    className={`p-3.5 bg-slate-900 border rounded-3xl shadow-md space-y-2.5 cursor-pointer transition-colors ${
+                      activeListing
+                        ? 'border-emerald-500/50 hover:border-emerald-400/70'
+                        : 'border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <img
+                          src={getPlayerDisplayAvatar(p, user.membership)}
+                          alt={p.name}
+                          className="w-12 h-12 rounded-2xl object-cover border border-slate-700 shrink-0 bg-slate-950"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}&background=0f172a&color=05df72&bold=true`;
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded-md border ${posBadge.bg} ${posBadge.text}`}
+                            >
+                              {posBadge.label}
+                            </span>
+                            {activeListing && (
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                Pe Piață Acum
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="text-sm font-extrabold text-white truncate mt-0.5">
+                            {p.name}
+                          </h4>
+                          <span className="text-[11px] text-slate-400 block truncate">
+                            {club?.name || club?.shortName || p.clubId}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <span className="text-xs sm:text-sm font-mono font-black text-emerald-400 block">
+                            {formatCurrency(p.marketValue)}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-300 block">
+                            {p.pointsTotal || 0} pts · Med {avgPts}p
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleShortlistPlayer(p.id);
+                          }}
+                          className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-400 hover:bg-amber-500/25 flex items-center justify-center transition-colors cursor-pointer"
+                          title="Scoate din Shortlist"
+                          aria-label="Scoate din Shortlist"
+                        >
+                          <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {activeListing && (
+                      <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-emerald-300 font-semibold">
+                          Disponibil la transfer ({formatCurrency(activeListing.leagueBaseOffer || activeListing.currentBid)})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSearchQuery(p.name);
+                            setSelectedPosition('ALL');
+                            setSelectedClub('ALL');
+                            setListingTypeFilter('ALL');
+                            setActiveMainTab('buy');
+                          }}
+                          className="py-1.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] flex items-center gap-1 shadow-sm transition-all cursor-pointer"
+                        >
+                          <span>Vezi pe piață</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

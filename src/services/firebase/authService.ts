@@ -60,6 +60,7 @@ export interface StoredUserAccount {
   membership?: UserMembership;
   fanCoins?: number;
   checkinsCount?: number;
+  shortlistPlayerIds?: string[];
   createdAt: string;
 }
 

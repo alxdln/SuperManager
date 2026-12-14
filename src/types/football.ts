@@ -483,6 +483,7 @@ export interface UserProfile {
   leagueStatus?: 'none' | 'pending_approval' | 'active';
   starterPackClaimed?: boolean;
   membership?: UserMembership;
+  shortlistPlayerIds?: string[];
 }
 
 

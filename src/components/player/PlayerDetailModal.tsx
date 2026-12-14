@@ -15,6 +15,7 @@ import {
   TrendingDown,
   ShieldAlert,
   Tag,
+  Star,
 } from 'lucide-react';
 
 interface PlayerDetailModalProps {
@@ -158,7 +159,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   onOpenAuction,
   zIndexClass = 'z-50',
 }) => {
-  const { user, squad, clubs, setCaptain, squadCount, gkCount } = useFantasy();
+  const { user, squad, clubs, setCaptain, squadCount, gkCount, shortlistPlayerIds, toggleShortlistPlayer } = useFantasy();
   const resolveClub = (clubId?: string) =>
     clubId ? clubs.find((c) => c.id === clubId) || SUPERLIGA_CLUBS.find((c) => c.id === clubId) : undefined;
 
@@ -345,13 +346,36 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
             Profil Jucător
           </span>
 
-          <button
-            onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-300 active:scale-95 transition-colors"
-            aria-label="Închide"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {(() => {
+              const isShortlisted = shortlistPlayerIds.includes(player.id);
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void toggleShortlistPlayer(player.id);
+                  }}
+                  className={`w-8 h-8 flex items-center justify-center rounded-xl border active:scale-95 transition-all cursor-pointer ${
+                    isShortlisted
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25'
+                      : 'bg-slate-800/80 border-slate-700/60 text-slate-400 hover:text-amber-300 hover:bg-slate-800'
+                  }`}
+                  aria-label={isShortlisted ? 'Scoate din Shortlist' : 'Adaugă în Shortlist'}
+                  title={isShortlisted ? 'Scoate din Shortlist' : 'Adaugă în Shortlist'}
+                >
+                  <Star className={`w-4 h-4 ${isShortlisted ? 'fill-amber-400 text-amber-400' : ''}`} />
+                </button>
+              );
+            })()}
+
+            <button
+              onClick={onClose}
+              className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-300 active:scale-95 transition-colors"
+              aria-label="Închide"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Profile Body */}

@@ -60,8 +60,13 @@ service cloud.firestore {
           'name',
           'teamName',
           'avatar',
-          'favoriteClubId'
-        ]);
+          'favoriteClubId',
+          'shortlistPlayerIds'
+        ]) &&
+        (!('shortlistPlayerIds' in request.resource.data) || (
+          request.resource.data.shortlistPlayerIds is list &&
+          request.resource.data.shortlistPlayerIds.size() <= 100
+        ));
 
       allow delete: if false;
     }

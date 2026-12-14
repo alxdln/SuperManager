@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { UserProfile, UserMembership, LeagueMember } from '../../types/football';
 import { INITIAL_GUEST_USER, STORAGE_KEY } from '../types';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import {
   auth,
   db,
@@ -26,6 +26,45 @@ interface UseAuthDomainProps {
   addNotification: (notif: { title: string; message: string; type: 'transfer' | 'live_event' | 'reward' | 'injury' | 'auction' }) => void;
   setLeagueSettings: React.Dispatch<React.SetStateAction<any>>;
   setAcceptedExtraMembers: React.Dispatch<React.SetStateAction<LeagueMember[]>>;
+}
+
+const MAX_SHORTLIST_PLAYERS = 100;
+
+function sanitizeShortlistIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry === 'string') {
+      const clean = entry.trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        if (seen.size >= MAX_SHORTLIST_PLAYERS) break;
+      }
+    }
+  }
+  return Array.from(seen);
+}
+
+function getShortlistStorageKey(uid?: string): string {
+  return `${STORAGE_KEY}_shortlist_${uid || 'guest'}`;
+}
+
+function readShortlistFallback(uid?: string): string[] {
+  try {
+    const raw = localStorage.getItem(getShortlistStorageKey(uid));
+    if (!raw) return [];
+    return sanitizeShortlistIds(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+function writeShortlistFallback(uid: string | undefined, ids: string[]): void {
+  try {
+    localStorage.setItem(getShortlistStorageKey(uid), JSON.stringify(ids));
+  } catch {
+    /* ignore */
+  }
 }
 
 export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedExtraMembers }: UseAuthDomainProps) {
@@ -76,6 +115,11 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
           ? stored.starterPackClaimed
           : hasLeague;
 
+      const resolvedShortlist = Array.isArray(stored?.shortlistPlayerIds)
+        ? sanitizeShortlistIds(stored.shortlistPlayerIds)
+        : readShortlistFallback(fbUser.uid);
+      writeShortlistFallback(fbUser.uid, resolvedShortlist);
+
       const userProfile: UserProfile = {
         id: stored?.id || fbUser.uid,
         name: stored?.name || fbUser.displayName || 'Manager SuperLiga',
@@ -94,6 +138,7 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
         leagueStatus: resolvedLeagueStatus,
         starterPackClaimed: resolvedStarterPack,
         membership: stored?.membership || 'gratuit',
+        shortlistPlayerIds: resolvedShortlist,
       };
 
       setUser(userProfile);
@@ -159,6 +204,12 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
       (snap) => {
         if (!snap.exists()) return;
         const data = snap.data() as Partial<StoredUserAccount>;
+        const nextShortlist = Array.isArray(data.shortlistPlayerIds)
+          ? sanitizeShortlistIds(data.shortlistPlayerIds)
+          : undefined;
+        if (nextShortlist) {
+          writeShortlistFallback(user.id, nextShortlist);
+        }
         setUser((prev) => ({
           ...prev,
           name: data.name || prev.name,
@@ -177,6 +228,7 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
               ? data.starterPackClaimed
               : prev.starterPackClaimed,
           membership: data.membership || prev.membership,
+          shortlistPlayerIds: nextShortlist ?? prev.shortlistPlayerIds ?? [],
         }));
       },
       (err) => {
@@ -659,6 +711,53 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
     return { success: res.success, message: res.message };
   };
 
+  const shortlistPlayerIds = useMemo(
+    () => sanitizeShortlistIds(user.shortlistPlayerIds),
+    [user.shortlistPlayerIds]
+  );
+
+  const toggleShortlistPlayer = useCallback(
+    async (playerId: string) => {
+      const cleanId = typeof playerId === 'string' ? playerId.trim() : '';
+      if (!cleanId) return;
+
+      const prevList = sanitizeShortlistIds(user.shortlistPlayerIds);
+      const isAlreadyShortlisted = prevList.includes(cleanId);
+
+      if (!isAlreadyShortlisted && prevList.length >= MAX_SHORTLIST_PLAYERS) {
+        addNotification({
+          title: 'Shortlist complet',
+          message: `Poți urmări maximum ${MAX_SHORTLIST_PLAYERS} de jucători în Shortlist.`,
+          type: 'transfer',
+        });
+        return;
+      }
+
+      const nextList = isAlreadyShortlisted
+        ? prevList.filter((id) => id !== cleanId)
+        : [cleanId, ...prevList];
+
+      setUser((prev) => ({ ...prev, shortlistPlayerIds: nextList }));
+      writeShortlistFallback(user.id, nextList);
+
+      if (auth.currentUser && user.id) {
+        try {
+          await updateDoc(doc(db, 'users', user.id), { shortlistPlayerIds: nextList });
+        } catch (err) {
+          console.error('[useAuthDomain] Eroare la actualizarea shortlistPlayerIds:', err);
+          setUser((prev) => ({ ...prev, shortlistPlayerIds: prevList }));
+          writeShortlistFallback(user.id, prevList);
+          addNotification({
+            title: 'Eroare Shortlist',
+            message: 'Nu am putut salva modificarea în Shortlist.',
+            type: 'injury',
+          });
+        }
+      }
+    },
+    [user.shortlistPlayerIds, user.id, addNotification]
+  );
+
   const updateUserMembership = (membership: UserMembership) => {
     setUser((prev) => ({ ...prev, membership }));
   };
@@ -677,6 +776,8 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
     login,
     loginWithProvider,
     logout,
+    shortlistPlayerIds,
+    toggleShortlistPlayer,
     updateUserProfileNames,
     updateUserTeamName,
     updateUserAvatar,

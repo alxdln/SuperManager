@@ -94,6 +94,8 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // 5. Market Domain (Unified transfer market, bids, clauses, weekly valuation recalculation)
   const marketDomain = useMarketDomain({
     players: adminDomain.players,
+    clubs: adminDomain.clubs,
+    shortlistPlayerIds: authDomain.shortlistPlayerIds,
     setPlayers: adminDomain.setMasterPlayers,
     squad: squadDomain.squad,
     setSquad: squadDomain.setSquad,
@@ -205,6 +207,8 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     login: authDomain.login,
     loginWithProvider: authDomain.loginWithProvider,
     logout: authDomain.logout,
+    shortlistPlayerIds: authDomain.shortlistPlayerIds,
+    toggleShortlistPlayer: authDomain.toggleShortlistPlayer,
     updateUserProfileNames: authDomain.updateUserProfileNames,
     updateUserTeamName: authDomain.updateUserTeamName,
     updateUserAvatar: authDomain.updateUserAvatar,

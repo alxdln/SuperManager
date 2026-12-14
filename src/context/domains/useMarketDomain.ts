@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Player,
+  Club,
   UnifiedMarketItem,
   MarketOfferEntry,
   Transaction,
@@ -8,6 +9,7 @@ import {
   SquadState,
   DynamicMarketValuationReport,
 } from '../../types/football';
+import { SUPERLIGA_CLUBS } from '../../data/superligaData';
 import { STORAGE_KEY } from '../types';
 import { formatCurrency, formatFullCurrency } from '../../utils/scoringEngine';
 import {
@@ -29,6 +31,8 @@ import {
 
 interface UseMarketDomainProps {
   players: Player[];
+  clubs?: Club[];
+  shortlistPlayerIds?: string[];
   setPlayers: React.Dispatch<React.SetStateAction<Player[]>>;
   squad: SquadState;
   setSquad: React.Dispatch<React.SetStateAction<SquadState>>;
@@ -73,6 +77,8 @@ function getTransactionTimestampMs(tx: Transaction): number {
 
 export function useMarketDomain({
   players,
+  clubs = [],
+  shortlistPlayerIds = [],
   user,
   isAdmin,
   squadCount,
@@ -222,6 +228,68 @@ export function useMarketDomain({
       };
     });
   }, [rawMarketItems, mySecretBids, sellerReceivedBids, user.id]);
+
+  // Notificare automată (deduplicată în localStorage) când un jucător din Shortlist apare pe piața ligii
+  const notifiedShortlistIdsRef = useRef<Set<string>>(new Set());
+  const lastShortlistStorageKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!user.id || !user.leagueId || rawMarketItems.length === 0 || players.length === 0 || shortlistPlayerIds.length === 0) {
+      return;
+    }
+
+    const storageKey = `supermanager_shortlist_notified_${user.id}_${user.leagueId}`;
+    if (lastShortlistStorageKeyRef.current !== storageKey) {
+      lastShortlistStorageKeyRef.current = storageKey;
+      try {
+        const raw = localStorage.getItem(storageKey);
+        const parsed = raw ? JSON.parse(raw) : [];
+        notifiedShortlistIdsRef.current = new Set(Array.isArray(parsed) ? parsed : []);
+      } catch {
+        notifiedShortlistIdsRef.current = new Set();
+      }
+    }
+
+    const shortlistSet = new Set(shortlistPlayerIds);
+    const now = Date.now();
+    let changed = false;
+
+    for (const item of rawMarketItems) {
+      const isSellerMe = item.sellerId === user.id;
+      const isStillActive =
+        item.expiresAt === null || (typeof item.expiresAt === 'number' && item.expiresAt > now);
+      if (isSellerMe || !isStillActive || !shortlistSet.has(item.playerId)) continue;
+      if (notifiedShortlistIdsRef.current.has(item.id)) continue;
+
+      const player = players.find((p) => p.id === item.playerId);
+      if (!player) continue;
+
+      const clubName =
+        clubs.find((c) => c.id === player.clubId)?.name ||
+        SUPERLIGA_CLUBS.find((c) => c.id === player.clubId)?.name ||
+        'Superliga';
+
+      notifiedShortlistIdsRef.current.add(item.id);
+      changed = true;
+
+      addNotification({
+        title: 'Jucător din Shortlist pe Piață! ⭐',
+        message: `${player.name} (${clubName}) a apărut pe piața de transferuri.`,
+        type: 'transfer',
+      });
+    }
+
+    if (changed) {
+      try {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify(Array.from(notifiedShortlistIdsRef.current).slice(-300))
+        );
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [rawMarketItems, players, clubs, shortlistPlayerIds, user.id, user.leagueId, addNotification]);
 
   const placeMarketOffer = async (itemId: string, offerAmount: number) => {
     const item = unifiedMarketItems.find((i) => i.id === itemId);

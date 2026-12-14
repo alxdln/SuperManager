@@ -38,6 +38,8 @@ export interface FantasyContextType {
   login: (email: string, pass: string) => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }>;
   loginWithProvider: (provider: 'apple' | 'google') => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }>;
   logout: () => Promise<void> | void;
+  shortlistPlayerIds: string[];
+  toggleShortlistPlayer: (playerId: string) => Promise<void>;
   updateUserProfileNames: (newManagerName: string, newTeamName: string) => Promise<{ success: boolean; message: string }>;
   updateUserTeamName: (newName: string) => void;
   updateUserAvatar: (avatarDataUrl: string) => Promise<{ success: boolean; message: string }>;
@@ -238,4 +240,5 @@ export const INITIAL_GUEST_USER: UserProfile = {
   fanCoins: 0,
   checkinsCount: 0,
   membership: 'gratuit',
+  shortlistPlayerIds: [],
 };

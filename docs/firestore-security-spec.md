@@ -14,7 +14,7 @@ Ordinea de lucru: specificație → teste (pozitive + negative) → reguli.
 | Grup | Câmpuri | Cine le scrie |
 |---|---|---|
 | Profil (client) | `id`, `email`, `name`, `teamName`, `avatar`, `favoriteClubId`, `createdAt` | Clientul, la creare. `email` și `createdAt` rămân fixe după creare. |
-| Editabile după creare (client) | `name`, `teamName`, `avatar`, `favoriteClubId` | Clientul |
+| Editabile după creare (client) | `name`, `teamName`, `avatar`, `favoriteClubId`, `shortlistPlayerIds` (`list`, max `100` elemente) | Clientul |
 | Protejate (server) | `budget`, `membership`, `starterPackClaimed`, `leagueId`, `leagueName`, `leagueCode`, `leagueStatus`, `fanCoins`, `checkinsCount`, `squadPlayerIds`, `dailyStreakCount`, `lastDailyRewardDate`, `completedTransfersCount` | Doar Cloud Functions. La creare, buget inițial (50.000.000), `membership: 'gratuit'` și `starterPackClaimed: false` sunt setate de o funcție, nu de client. |
 
 Orice câmp care nu e în tabel este **refuzat** la creare și actualizare (`hasOnly`).
@@ -24,7 +24,7 @@ Legendă: **O** = proprietar, **S** = orice utilizator autentificat, **A** = adm
 
 | Colecție | Citire | Creare | Actualizare | Ștergere | Note |
 |---|---|---|---|---|---|
-| `users/{uid}` | O, A | O (doar câmpuri de profil) | O (doar `name`, `teamName`, `avatar`, `favoriteClubId`) | F | Profilurile publice pentru clasamente sunt în `league_members`. |
+| `users/{uid}` | O, A | O (doar câmpuri de profil) | O (doar `name`, `teamName`, `avatar`, `favoriteClubId`, `shortlistPlayerIds` max 100) | F | Profilurile publice pentru clasamente sunt în `league_members`. |
 | `admins/{uid}` | O (doar propriul document) | – | – | – | Se scrie din Console sau de o funcție. |
 | `transfer_market/{id}` | S | F | F | F | Listări publice (fără oferte secrete ale managerilor). |
 | `market_bids/{bidId}` | O (`bidderId == uid`), vânzător (`sellerId == uid`), A | F | F | F | Oferte secrete (sealed-bid) per ofertant și listare. |

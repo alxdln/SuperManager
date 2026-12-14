@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
-import { LeagueMember } from '../../types/football';
-import { formatCurrency } from '../../utils/scoringEngine';
+import { LeagueMember, Player, PlayerPosition } from '../../types/football';
+import { SUPERLIGA_CLUBS } from '../../data/superligaData';
+import { formatCurrency, getPositionBadge } from '../../utils/scoringEngine';
 import { sortLeaderboardMembers } from '../../utils/leaderboard';
-import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
-import { ManagerSquadModal } from './ManagerSquadModal';
+import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
 import { ManagerSeasonStatsModal } from './ManagerSeasonStatsModal';
-import { Trophy, Medal, Flame, Copy, Check, ChevronRight, X, UserPlus, RefreshCw } from 'lucide-react';
+import { PlayerDetailModal } from '../player/PlayerDetailModal';
+import { AnimatedScoreBadge } from '../common/AnimatedScoreBadge';
+import { Trophy, Medal, Copy, Check, ChevronRight, X, UserPlus, RefreshCw, Users, Star } from 'lucide-react';
 
 export const LeaderboardView: React.FC = () => {
   const {
@@ -16,20 +18,23 @@ export const LeaderboardView: React.FC = () => {
     leagueSettings,
     squadPointsMatchday,
     players,
-    squad,
-    fixtures,
-    currentSeasonGameweek,
+    clubs,
+    shortlistPlayerIds,
+    standings,
+    seasonName,
     currentRound,
-    sportmonksScores,
-    sportmonksActiveMatches,
-    isOverdraftPenalized,
+    hasSportmonksToken,
     pendingLeagueRequests,
     approveLeagueJoinRequest,
     rejectLeagueJoinRequest,
   } = useFantasy();
-  const [viewType, setViewType] = useState<'matchday' | 'general'>('matchday');
+  const [viewType, setViewType] = useState<'general' | 'topPlayers' | 'superliga'>('general');
+  const [topSortBy, setTopSortBy] = useState<'points' | 'avg' | 'value'>('points');
+  const [topPosFilter, setTopPosFilter] = useState<PlayerPosition | 'ALL'>('ALL');
+  const [visibleCount, setVisibleCount] = useState<number>(15);
+  const [selectedPlayerForDetail, setSelectedPlayerForDetail] = useState<Player | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [selectedMemberForSquad, setSelectedMemberForSquad] = useState<LeagueMember | null>(null);
   const [selectedMemberForSeasonStats, setSelectedMemberForSeasonStats] = useState<LeagueMember | null>(null);
   const [processingAction, setProcessingAction] = useState<{ id: string; type: 'approve' | 'reject' } | null>(null);
 
@@ -54,84 +59,75 @@ export const LeaderboardView: React.FC = () => {
   const isLeagueAdmin =
     Boolean(user.id && leagueSettings.creatorId && leagueSettings.creatorId === user.id) || isAdmin;
 
-  const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
-  const hasActiveLiveMatch = useMemo(
-    () =>
-      (Array.isArray(sportmonksActiveMatches) && sportmonksActiveMatches.length > 0) ||
-      fixtures.some((f) => f.isLive),
-    [sportmonksActiveMatches, fixtures]
+  const sortedMembers = useMemo(
+    () => sortLeaderboardMembers(leagueMembers, 'general'),
+    [leagueMembers]
   );
 
-  const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+  const resolveClub = (clubId?: string) =>
+    clubId
+      ? clubs.find((c) => c.id === clubId) || SUPERLIGA_CLUBS.find((c) => c.id === clubId)
+      : undefined;
 
-  const membersForMatchday = useMemo(() => {
-    return leagueMembers.map((member) => {
-      const lineupSlots =
-        member.startingLineup && member.startingLineup.length > 0
-          ? member.startingLineup
-          : member.id === user.id
-          ? Object.entries(squad.startingSlots)
-              .filter(([, pId]) => Boolean(pId))
-              .map(([slotLabel, pId]) => ({
-                slotLabel: slotLabel.toUpperCase(),
-                playerId: pId!,
-                isCaptain: squad.captainPlayerId === pId,
-              }))
-          : [];
+  const getPlayerMatchesCount = (p: Player): number => {
+    if (typeof p.matchesPlayed === 'number') return Math.max(0, p.matchesPlayed);
+    if (typeof p.stats?.matches === 'number') return Math.max(0, p.stats.matches);
+    const pastLen = Array.isArray(p.matchHistory) ? p.matchHistory.length : 0;
+    return pastLen + (p.lastMatchDetails ? 1 : 0);
+  };
 
-      const computedLivePts =
-        member.id === user.id && isOverdraftPenalized
-          ? 0
-          : lineupSlots.reduce((sum, slot) => {
-              const player = playerMap.get(slot.playerId);
-              if (!player) return sum;
-              return (
-                sum +
-                resolvePlayerCurrentMatchdayPoints({
-                  player,
-                  fixture: findPlayerFixture(fixtures, player.clubId),
-                  currentSeasonGameweek: effectiveGameweek,
-                  sportmonksScores,
-                  sportmonksActiveMatches,
-                })
-              );
-            }, 0);
+  const getPlayerAvgPoints = (p: Player): number => {
+    const m = getPlayerMatchesCount(p);
+    return m > 0 ? (p.pointsTotal || 0) / m : 0;
+  };
 
-      let effectiveMatchdayPoints: number;
-      if (member.id === user.id && isOverdraftPenalized && hasActiveLiveMatch) {
-        effectiveMatchdayPoints = 0;
-      } else if (hasActiveLiveMatch) {
-        effectiveMatchdayPoints = computedLivePts;
-      } else if ((member.matchdayPoints ?? 0) !== 0) {
-        effectiveMatchdayPoints = member.matchdayPoints;
-      } else if (computedLivePts !== 0) {
-        effectiveMatchdayPoints = computedLivePts;
-      } else {
-        effectiveMatchdayPoints = member.matchdayPoints ?? 0;
-      }
+  const sortedTopPlayers = useMemo(() => {
+    return players
+      .filter((p) => topPosFilter === 'ALL' || p.position === topPosFilter)
+      .sort((a, b) => {
+        if (topSortBy === 'avg') {
+          return (
+            getPlayerAvgPoints(b) - getPlayerAvgPoints(a) ||
+            (b.pointsTotal || 0) - (a.pointsTotal || 0)
+          );
+        }
+        if (topSortBy === 'value') {
+          return (
+            (b.marketValue || 0) - (a.marketValue || 0) ||
+            (b.pointsTotal || 0) - (a.pointsTotal || 0)
+          );
+        }
+        return (
+          (b.pointsTotal || 0) - (a.pointsTotal || 0) ||
+          (b.marketValue || 0) - (a.marketValue || 0)
+        );
+      });
+  }, [players, topPosFilter, topSortBy]);
 
-      return {
-        ...member,
-        matchdayPoints: effectiveMatchdayPoints,
-      };
-    });
-  }, [
-    leagueMembers,
-    user.id,
-    squad.startingSlots,
-    squad.captainPlayerId,
-    isOverdraftPenalized,
-    playerMap,
-    fixtures,
-    effectiveGameweek,
-    sportmonksScores,
-    sportmonksActiveMatches,
-    hasActiveLiveMatch,
-  ]);
+  useEffect(() => {
+    setVisibleCount(15);
+  }, [topSortBy, topPosFilter, viewType]);
 
-  const sortedMembers = useMemo(
-    () => sortLeaderboardMembers(viewType === 'matchday' ? membersForMatchday : leagueMembers, viewType),
-    [membersForMatchday, leagueMembers, viewType]
+  useEffect(() => {
+    if (viewType !== 'topPlayers') return;
+    const sentinel = sentinelRef.current;
+    if (!sentinel || visibleCount >= sortedTopPlayers.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(prev + 15, sortedTopPlayers.length));
+        }
+      },
+      { rootMargin: '140px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [viewType, visibleCount, sortedTopPlayers.length]);
+
+  const visibleTopPlayers = useMemo(
+    () => sortedTopPlayers.slice(0, visibleCount),
+    [sortedTopPlayers, visibleCount]
   );
 
   const handleCopyCode = () => {
@@ -232,31 +228,320 @@ export const LeaderboardView: React.FC = () => {
       {/* Leaderboard Segmented Selector */}
       <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-2xl">
         <button
-          onClick={() => setViewType('matchday')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-            viewType === 'matchday'
-              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Flame className="w-3.5 h-3.5" />
-          <span>Clasament Etapă Live</span>
-        </button>
-
-        <button
           onClick={() => setViewType('general')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+          className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer ${
             viewType === 'general'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Medal className="w-3.5 h-3.5" />
-          <span>Clasament General Sezon</span>
+          <Medal className="w-3.5 h-3.5 shrink-0" />
+          <span>General</span>
+        </button>
+
+        <button
+          onClick={() => setViewType('topPlayers')}
+          className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer ${
+            viewType === 'topPlayers'
+              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5 shrink-0" />
+          <span>Top Jucători</span>
+        </button>
+
+        <button
+          onClick={() => setViewType('superliga')}
+          className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer ${
+            viewType === 'superliga'
+              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Trophy className="w-3.5 h-3.5 shrink-0" />
+          <span>SuperLiga</span>
         </button>
       </div>
 
-      {/* Top 3 Podium Cards */}
+      {viewType === 'superliga' ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4">
+          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                Clasament SuperLiga {seasonName || ''}
+              </h3>
+              <p className="text-[11px] text-slate-400">Date sincronizate oficial Sportmonks v3</p>
+            </div>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+              {currentRound ? `Etapa ${currentRound}` : 'Sportmonks v3'}
+            </span>
+          </div>
+
+          {standings.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">
+              {!hasSportmonksToken
+                ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
+                : 'Clasamentul SuperLigii nu este sincronizat încă.'}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="text-slate-400 border-b border-slate-800 text-[11px]">
+                    <th className="py-2 px-1 text-center font-mono">#</th>
+                    <th className="py-2 px-2">Club</th>
+                    <th className="py-2 px-2 text-center font-mono">M</th>
+                    <th className="py-2 px-2 text-center font-mono">V</th>
+                    <th className="py-2 px-2 text-center font-mono">E</th>
+                    <th className="py-2 px-2 text-center font-mono">Î</th>
+                    <th className="py-2 px-2 text-center font-mono">G</th>
+                    <th className="py-2 px-2 text-center font-mono font-bold text-white">Pct</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 font-mono">
+                  {standings.map((row, idx) => {
+                    const club = resolveClub(row.clubId);
+                    const pos = row.position ?? idx + 1;
+                    const isPlayoff = pos <= 6;
+
+                    return (
+                      <tr
+                        key={`${row.clubId}_${pos}`}
+                        className="hover:bg-slate-800/40 transition-colors"
+                      >
+                        <td className="py-2.5 px-1 text-center font-bold">
+                          <span
+                            className={`w-5 h-5 rounded-md inline-flex items-center justify-center text-[11px] ${
+                              isPlayoff
+                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {pos}
+                          </span>
+                        </td>
+
+                        <td className="py-2.5 px-2 font-sans font-semibold text-white">
+                          <div className="flex items-center gap-2">
+                            {row.clubLogo ? (
+                              <img src={row.clubLogo} alt={row.clubName || club?.name} className="w-4 h-4 object-contain shrink-0" />
+                            ) : (
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: club?.logoColor || '#666' }}
+                              />
+                            )}
+                            <span className="truncate max-w-[140px]">
+                              {row.clubName || club?.name || row.clubId}
+                            </span>
+                          </div>
+                        </td>
+
+                        <td className="py-2.5 px-2 text-center text-slate-300">{row.played}</td>
+                        <td className="py-2.5 px-2 text-center text-slate-300">{row.won}</td>
+                        <td className="py-2.5 px-2 text-center text-slate-300">{row.drawn}</td>
+                        <td className="py-2.5 px-2 text-center text-slate-300">{row.lost}</td>
+                        <td className="py-2.5 px-2 text-center text-slate-400 text-[11px]">
+                          {row.gf}:{row.ga}
+                        </td>
+                        <td className="py-2.5 px-2 text-center font-bold text-amber-400 text-sm">
+                          {row.points}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="mt-3 pt-3 border-t border-slate-800 flex items-center gap-4 text-[11px] text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Locurile 1-6: Play-off
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-slate-500" /> Locurile 7-16: Play-out
+            </span>
+          </div>
+        </div>
+      ) : viewType === 'topPlayers' ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+              Top Jucători SuperLiga ({sortedTopPlayers.length})
+            </h4>
+
+            {/* Sort pills */}
+            <div className="flex items-center gap-1 p-0.5 bg-slate-950/80 border border-slate-800 rounded-xl">
+              {(
+                [
+                  { id: 'points', label: 'Puncte' },
+                  { id: 'avg', label: 'Medie' },
+                  { id: 'value', label: 'Valoare' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTopSortBy(opt.id)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                    topSortBy === opt.id
+                      ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Position filter pills */}
+          <div className="flex items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-2xl overflow-x-auto scrollbar-none">
+            {(
+              [
+                { id: 'ALL', label: 'Toți', activeClass: 'bg-emerald-500 text-slate-950' },
+                { id: 'GK', label: 'GK', activeClass: 'bg-amber-500 text-slate-950' },
+                { id: 'DEF', label: 'DEF', activeClass: 'bg-blue-500 text-white' },
+                { id: 'MID', label: 'MID', activeClass: 'bg-emerald-500 text-slate-950' },
+                { id: 'FWD', label: 'FWD', activeClass: 'bg-rose-500 text-white' },
+              ] as const
+            ).map((pos) => (
+              <button
+                key={pos.id}
+                type="button"
+                onClick={() => setTopPosFilter(pos.id)}
+                className={`flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition-all shrink-0 cursor-pointer ${
+                  topPosFilter === pos.id
+                    ? `${pos.activeClass} shadow-sm`
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {pos.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-2">
+            {visibleTopPlayers.map((p, idx) => {
+              const club = resolveClub(p.clubId);
+              const posBadge = getPositionBadge(p.position);
+              const avgVal = getPlayerAvgPoints(p);
+              const isShortlisted = shortlistPlayerIds.includes(p.id);
+
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => setSelectedPlayerForDetail(p)}
+                  className="p-2.5 sm:p-3 rounded-2xl bg-slate-800/40 border border-slate-800 flex items-center justify-between gap-2.5 cursor-pointer hover:border-slate-700 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span
+                      className={`font-mono text-xs font-black w-6 text-center shrink-0 ${
+                        idx === 0
+                          ? 'text-amber-400'
+                          : idx === 1
+                          ? 'text-slate-300'
+                          : idx === 2
+                          ? 'text-amber-600'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      #{idx + 1}
+                    </span>
+
+                    <img
+                      src={getPlayerDisplayAvatar(p, user.membership)}
+                      alt={p.name}
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-slate-700 shrink-0 bg-slate-900"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}&background=0f172a&color=05df72&bold=true`;
+                      }}
+                    />
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-xs font-extrabold text-white truncate">
+                          {p.name}
+                        </span>
+                        {isShortlisted && (
+                          <Star
+                            className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0"
+                            aria-label="În Shortlist"
+                          />
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                        <span
+                          className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md border shrink-0 ${posBadge.bg} ${posBadge.text}`}
+                        >
+                          {p.position}
+                        </span>
+                        <span className="text-[11px] text-slate-400 truncate">
+                          {club?.name || club?.shortName || p.clubId}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 flex flex-col items-end">
+                    {topSortBy === 'value' ? (
+                      <>
+                        <span className="text-xs sm:text-sm font-mono font-black text-emerald-400">
+                          {formatCurrency(p.marketValue)}
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {p.pointsTotal} pts · Med {avgVal.toFixed(1)}
+                        </span>
+                      </>
+                    ) : topSortBy === 'avg' ? (
+                      <>
+                        <span className="text-xs sm:text-sm font-mono font-black text-amber-400">
+                          {avgVal.toFixed(1)} p/meci
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {p.pointsTotal} pts · {formatCurrency(p.marketValue)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <AnimatedScoreBadge
+                          score={p.pointsTotal}
+                          prefixPlus={false}
+                          suffix="pts"
+                          size="sm"
+                        />
+                        <span className="text-[10px] font-mono text-slate-400">
+                          Med {avgVal.toFixed(1)} ·{' '}
+                          <span className="text-emerald-400">{formatCurrency(p.marketValue)}</span>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {visibleCount < sortedTopPlayers.length && (
+            <div className="pt-2 flex flex-col items-center gap-2">
+              <div ref={sentinelRef} className="h-3 w-full" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleCount((prev) => Math.min(prev + 15, sortedTopPlayers.length))
+                }
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+              >
+                Încarcă încă 15 ({sortedTopPlayers.length - visibleCount} rămași)
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Top 3 Podium Cards (General Sezon) */}
       {sortedMembers.length === 0 ? (
         <div className="p-6 bg-slate-900/70 border border-slate-800 rounded-3xl text-center text-xs text-slate-400">
           Clasamentul ligii se sincronizează sau nu există încă membri activi.
@@ -264,13 +549,7 @@ export const LeaderboardView: React.FC = () => {
       ) : sortedMembers.length === 1 ? (
         <div className="flex justify-center pt-1">
           <div
-            onClick={() => {
-              if (viewType === 'general') {
-                setSelectedMemberForSeasonStats(sortedMembers[0]);
-              } else {
-                setSelectedMemberForSquad(sortedMembers[0]);
-              }
-            }}
+            onClick={() => setSelectedMemberForSeasonStats(sortedMembers[0])}
             className="w-full max-w-[200px] flex flex-col items-center p-3.5 rounded-3xl bg-gradient-to-b from-amber-950/40 via-slate-900 to-slate-900 border-2 border-amber-500/60 text-center shadow-xl shadow-amber-500/10 cursor-pointer hover:scale-102 transition-all"
           >
             <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shadow-md mb-1.5">
@@ -284,7 +563,7 @@ export const LeaderboardView: React.FC = () => {
             <span className="text-xs font-black text-white truncate w-full">{sortedMembers[0].name}</span>
             <span className="text-[10px] text-slate-300 truncate w-full">{sortedMembers[0].teamName}</span>
             <span className="font-mono font-black text-sm text-amber-400 mt-1">
-              {viewType === 'matchday' ? `${sortedMembers[0].matchdayPoints}p` : `${sortedMembers[0].totalPoints}p`}
+              {sortedMembers[0].totalPoints}p
             </span>
           </div>
         </div>
@@ -292,13 +571,7 @@ export const LeaderboardView: React.FC = () => {
         <div className="grid grid-cols-2 gap-3 pt-1 max-w-sm mx-auto w-full">
           {/* 1st place */}
           <div
-            onClick={() => {
-              if (viewType === 'general') {
-                setSelectedMemberForSeasonStats(sortedMembers[0]);
-              } else {
-                setSelectedMemberForSquad(sortedMembers[0]);
-              }
-            }}
+            onClick={() => setSelectedMemberForSeasonStats(sortedMembers[0])}
             className="flex flex-col items-center p-3.5 rounded-3xl bg-gradient-to-b from-amber-950/40 via-slate-900 to-slate-900 border-2 border-amber-500/60 text-center shadow-xl shadow-amber-500/10 cursor-pointer hover:scale-102 transition-all"
           >
             <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shadow-md mb-1.5">
@@ -312,19 +585,13 @@ export const LeaderboardView: React.FC = () => {
             <span className="text-xs font-black text-white truncate w-full">{sortedMembers[0].name}</span>
             <span className="text-[10px] text-slate-300 truncate w-full">{sortedMembers[0].teamName}</span>
             <span className="font-mono font-black text-sm text-amber-400 mt-1">
-              {viewType === 'matchday' ? `${sortedMembers[0].matchdayPoints}p` : `${sortedMembers[0].totalPoints}p`}
+              {sortedMembers[0].totalPoints}p
             </span>
           </div>
 
           {/* 2nd place */}
           <div
-            onClick={() => {
-              if (viewType === 'general') {
-                setSelectedMemberForSeasonStats(sortedMembers[1]);
-              } else {
-                setSelectedMemberForSquad(sortedMembers[1]);
-              }
-            }}
+            onClick={() => setSelectedMemberForSeasonStats(sortedMembers[1])}
             className="flex flex-col items-center p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center mt-2 cursor-pointer hover:border-slate-700 transition-all hover:scale-102"
           >
             <span className="w-6 h-6 rounded-full bg-slate-400 text-slate-950 font-black text-xs flex items-center justify-center shadow-md mb-1.5">
@@ -338,7 +605,7 @@ export const LeaderboardView: React.FC = () => {
             <span className="text-xs font-bold text-white truncate w-full">{sortedMembers[1].name}</span>
             <span className="text-[10px] text-slate-400 truncate w-full">{sortedMembers[1].teamName}</span>
             <span className="font-mono font-bold text-xs text-amber-400 mt-1">
-              {viewType === 'matchday' ? `${sortedMembers[1].matchdayPoints}p` : `${sortedMembers[1].totalPoints}p`}
+              {sortedMembers[1].totalPoints}p
             </span>
           </div>
         </div>
@@ -346,13 +613,7 @@ export const LeaderboardView: React.FC = () => {
         <div className="grid grid-cols-3 gap-2 pt-1">
           {/* 2nd place */}
           <div
-            onClick={() => {
-              if (viewType === 'general') {
-                setSelectedMemberForSeasonStats(sortedMembers[1]);
-              } else {
-                setSelectedMemberForSquad(sortedMembers[1]);
-              }
-            }}
+            onClick={() => setSelectedMemberForSeasonStats(sortedMembers[1])}
             className="flex flex-col items-center p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center mt-3 cursor-pointer hover:border-slate-700 transition-all hover:scale-102"
           >
             <span className="w-6 h-6 rounded-full bg-slate-400 text-slate-950 font-black text-xs flex items-center justify-center shadow-md mb-1.5">
@@ -366,19 +627,13 @@ export const LeaderboardView: React.FC = () => {
             <span className="text-xs font-bold text-white truncate w-full">{sortedMembers[1].name}</span>
             <span className="text-[10px] text-slate-400 truncate w-full">{sortedMembers[1].teamName}</span>
             <span className="font-mono font-bold text-xs text-amber-400 mt-1">
-              {viewType === 'matchday' ? `${sortedMembers[1].matchdayPoints}p` : `${sortedMembers[1].totalPoints}p`}
+              {sortedMembers[1].totalPoints}p
             </span>
           </div>
 
           {/* 1st place */}
           <div
-            onClick={() => {
-              if (viewType === 'general') {
-                setSelectedMemberForSeasonStats(sortedMembers[0]);
-              } else {
-                setSelectedMemberForSquad(sortedMembers[0]);
-              }
-            }}
+            onClick={() => setSelectedMemberForSeasonStats(sortedMembers[0])}
             className="flex flex-col items-center p-3.5 rounded-3xl bg-gradient-to-b from-amber-950/40 via-slate-900 to-slate-900 border-2 border-amber-500/60 text-center shadow-xl shadow-amber-500/10 cursor-pointer hover:scale-102 transition-all"
           >
             <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shadow-md mb-1.5">
@@ -392,19 +647,13 @@ export const LeaderboardView: React.FC = () => {
             <span className="text-xs font-black text-white truncate w-full">{sortedMembers[0].name}</span>
             <span className="text-[10px] text-slate-300 truncate w-full">{sortedMembers[0].teamName}</span>
             <span className="font-mono font-black text-sm text-amber-400 mt-1">
-              {viewType === 'matchday' ? `${sortedMembers[0].matchdayPoints}p` : `${sortedMembers[0].totalPoints}p`}
+              {sortedMembers[0].totalPoints}p
             </span>
           </div>
 
           {/* 3rd place */}
           <div
-            onClick={() => {
-              if (viewType === 'general') {
-                setSelectedMemberForSeasonStats(sortedMembers[2]);
-              } else {
-                setSelectedMemberForSquad(sortedMembers[2]);
-              }
-            }}
+            onClick={() => setSelectedMemberForSeasonStats(sortedMembers[2])}
             className="flex flex-col items-center p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center mt-3 cursor-pointer hover:border-slate-700 transition-all hover:scale-102"
           >
             <span className="w-6 h-6 rounded-full bg-amber-700 text-white font-black text-xs flex items-center justify-center shadow-md mb-1.5">
@@ -418,7 +667,7 @@ export const LeaderboardView: React.FC = () => {
             <span className="text-xs font-bold text-white truncate w-full">{sortedMembers[2].name}</span>
             <span className="text-[10px] text-slate-400 truncate w-full">{sortedMembers[2].teamName}</span>
             <span className="font-mono font-bold text-xs text-amber-400 mt-1">
-              {viewType === 'matchday' ? `${sortedMembers[2].matchdayPoints}p` : `${sortedMembers[2].totalPoints}p`}
+              {sortedMembers[2].totalPoints}p
             </span>
           </div>
         </div>
@@ -427,7 +676,7 @@ export const LeaderboardView: React.FC = () => {
       {/* Full Leaderboard List Table */}
       <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4">
         <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">
-          {viewType === 'matchday' ? 'Ierarhie Etapă' : 'Ierarhie Sezon'}
+          Ierarhie Sezon
         </h4>
 
         <div className="space-y-2">
@@ -437,13 +686,7 @@ export const LeaderboardView: React.FC = () => {
             return (
               <div
                 key={member.id}
-                onClick={() => {
-                  if (viewType === 'general') {
-                    setSelectedMemberForSeasonStats(member);
-                  } else {
-                    setSelectedMemberForSquad(member);
-                  }
-                }}
+                onClick={() => setSelectedMemberForSeasonStats(member)}
                 className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer hover:border-slate-600 ${
                   isMe
                     ? 'bg-emerald-950/40 border-emerald-500/60 shadow-md'
@@ -479,7 +722,7 @@ export const LeaderboardView: React.FC = () => {
                           Tu
                         </span>
                       )}
-                      {isMe && viewType === 'general' && squadPointsMatchday > 0 && (
+                      {isMe && squadPointsMatchday > 0 && (
                         <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                           Live: {squadPointsMatchday}p
                         </span>
@@ -495,12 +738,10 @@ export const LeaderboardView: React.FC = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="text-right">
                     <span className="font-mono font-bold text-sm text-amber-400 block">
-                      {viewType === 'matchday' ? `${member.matchdayPoints} pts` : `${member.totalPoints} pts`}
+                      {member.totalPoints} pts
                     </span>
                     <span className="text-[10px] text-slate-400 font-mono block">
-                      {viewType === 'matchday'
-                        ? `Total: ${member.totalPoints}p`
-                        : `Etapă: +${member.matchdayPoints}p`}
+                      Etapă: +{member.matchdayPoints}p
                     </span>
                   </div>
                   <ChevronRight className="w-4 h-4 text-slate-500" />
@@ -510,12 +751,14 @@ export const LeaderboardView: React.FC = () => {
           })}
         </div>
       </div>
+        </>
+      )}
 
-      {/* Modal with Manager Squad & Player Matchday Points (for Matchday View) */}
-      {selectedMemberForSquad && (
-        <ManagerSquadModal
-          member={selectedMemberForSquad}
-          onClose={() => setSelectedMemberForSquad(null)}
+      {/* Modal Profil Detaliat Jucător (pentru Top Jucători) */}
+      {selectedPlayerForDetail && (
+        <PlayerDetailModal
+          player={selectedPlayerForDetail}
+          onClose={() => setSelectedPlayerForDetail(null)}
         />
       )}
 

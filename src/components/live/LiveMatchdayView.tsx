@@ -1,9 +1,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
 import { SUPERLIGA_CLUBS } from '../../data/superligaData';
-import { Player, PlayerPosition, Fixture } from '../../types/football';
+import { Player, PlayerPosition, Fixture, LeagueMember } from '../../types/football';
 import { PlayerLiveStreamModal } from './PlayerLiveStreamModal';
 import { DemoMatchSaveModal } from './DemoMatchSaveModal';
+import { ManagerSquadModal } from '../leaderboard/ManagerSquadModal';
 import { AnimatedScoreBadge } from '../common/AnimatedScoreBadge';
 import {
   Activity,
@@ -14,8 +15,10 @@ import {
   Sparkles,
   AlertTriangle,
   Lock,
+  Trophy,
 } from 'lucide-react';
 import { formatCurrency } from '../../utils/scoringEngine';
+import { sortLeaderboardMembers } from '../../utils/leaderboard';
 import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
 import { BETA_FEATURES } from '../../config/betaFlags';
 import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
@@ -238,10 +241,9 @@ export const LiveMatchdayView: React.FC = () => {
     sportmonksActiveMatches,
     testFixturesEnabled,
     toggleTestFixtures,
-    standings,
+    leagueMembers,
     currentRound,
     currentSeasonGameweek,
-    seasonName,
     nextMatch,
     hasSportmonksToken,
     isSyncingOverview,
@@ -278,10 +280,10 @@ export const LiveMatchdayView: React.FC = () => {
   }, [nextMatch]);
 
   // Primary tab is "myPlayers" as requested by user
-  const [activeTab, setActiveTab] = useState<'myPlayers' | 'fixtures' | 'table' | 'topPerformers'>('myPlayers');
+  const [activeTab, setActiveTab] = useState<'myPlayers' | 'fixtures' | 'matchdayLeaderboard'>('myPlayers');
   const [selectedFixtureId, setSelectedFixtureId] = useState<string>('');
-  const [topPositionFilter, setTopPositionFilter] = useState<PlayerPosition | 'ALL'>('ALL');
   const [showProUpgradeModal, setShowProUpgradeModal] = useState(false);
+  const [selectedMemberForSquad, setSelectedMemberForSquad] = useState<LeagueMember | null>(null);
 
   // Selected player for "Flux Evenimente Live & Puncte" modal
   const [selectedPlayerForLive, setSelectedPlayerForLive] = useState<{
@@ -309,6 +311,85 @@ export const LiveMatchdayView: React.FC = () => {
   const benchPlayers = squad.benchPlayerIds.map((id) => playerMap.get(id)).filter(Boolean) as Player[];
 
   const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
+
+  const hasActiveLiveMatch = useMemo(
+    () =>
+      (Array.isArray(sportmonksActiveMatches) && sportmonksActiveMatches.length > 0) ||
+      fixtures.some((f) => f.isLive),
+    [sportmonksActiveMatches, fixtures]
+  );
+
+  const playerByIdMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+
+  const membersForMatchday = useMemo(() => {
+    return leagueMembers.map((member) => {
+      const lineupSlots =
+        member.startingLineup && member.startingLineup.length > 0
+          ? member.startingLineup
+          : member.id === user.id
+          ? Object.entries(squad.startingSlots)
+              .filter(([, pId]) => Boolean(pId))
+              .map(([slotLabel, pId]) => ({
+                slotLabel: slotLabel.toUpperCase(),
+                playerId: pId!,
+                isCaptain: squad.captainPlayerId === pId,
+              }))
+          : [];
+
+      const computedLivePts =
+        member.id === user.id && isOverdraftPenalized
+          ? 0
+          : lineupSlots.reduce((sum, slot) => {
+              const player = playerByIdMap.get(slot.playerId);
+              if (!player) return sum;
+              return (
+                sum +
+                resolvePlayerCurrentMatchdayPoints({
+                  player,
+                  fixture: findPlayerFixture(fixtures, player.clubId),
+                  currentSeasonGameweek: effectiveGameweek,
+                  sportmonksScores,
+                  sportmonksActiveMatches,
+                })
+              );
+            }, 0);
+
+      let effectiveMatchdayPoints: number;
+      if (member.id === user.id && isOverdraftPenalized && hasActiveLiveMatch) {
+        effectiveMatchdayPoints = 0;
+      } else if (hasActiveLiveMatch) {
+        effectiveMatchdayPoints = computedLivePts;
+      } else if ((member.matchdayPoints ?? 0) !== 0) {
+        effectiveMatchdayPoints = member.matchdayPoints;
+      } else if (computedLivePts !== 0) {
+        effectiveMatchdayPoints = computedLivePts;
+      } else {
+        effectiveMatchdayPoints = member.matchdayPoints ?? 0;
+      }
+
+      return {
+        ...member,
+        matchdayPoints: effectiveMatchdayPoints,
+      };
+    });
+  }, [
+    leagueMembers,
+    user.id,
+    squad.startingSlots,
+    squad.captainPlayerId,
+    isOverdraftPenalized,
+    playerByIdMap,
+    fixtures,
+    effectiveGameweek,
+    sportmonksScores,
+    sportmonksActiveMatches,
+    hasActiveLiveMatch,
+  ]);
+
+  const sortedMatchdayMembers = useMemo(
+    () => sortLeaderboardMembers(membersForMatchday, 'matchday'),
+    [membersForMatchday]
+  );
 
   // Helper to find what match a player is currently playing in this matchday
   const getPlayerFixture = (clubId: string): Fixture | undefined => {
@@ -712,36 +793,26 @@ export const LiveMatchdayView: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('fixtures')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+          className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
             activeTab === 'fixtures'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Flame className="w-3.5 h-3.5" />
+          <Flame className="w-3.5 h-3.5 shrink-0" />
           <span>Meciuri Etapă</span>
         </button>
 
         <button
-          onClick={() => setActiveTab('table')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-            activeTab === 'table'
+          onClick={() => setActiveTab('matchdayLeaderboard')}
+          className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+            activeTab === 'matchdayLeaderboard'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          Clasament
-        </button>
-
-        <button
-          onClick={() => setActiveTab('topPerformers')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-            activeTab === 'topPerformers'
-              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          Top Jucători
+          <Trophy className="w-3.5 h-3.5 shrink-0" />
+          <span>Clasament Etapă</span>
         </button>
       </div>
 
@@ -1119,261 +1190,258 @@ export const LiveMatchdayView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: CLASAMENT SUPERLIGA */}
-      {activeTab === 'table' && (
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4">
-          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-white">
-                Clasament SuperLiga {seasonName || ''}
-              </h3>
-              <p className="text-[11px] text-slate-400">Date sincronizate oficial Sportmonks v3</p>
-            </div>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-              {currentRound ? `Etapa ${currentRound}` : 'Sportmonks v3'}
-            </span>
-          </div>
-
-          {standings.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400">
-              {!hasSportmonksToken
-                ? 'Sincronizarea cu Sportmonks este temporar indisponibilă.'
-                : 'Clasamentul SuperLigii nu este sincronizat încă.'}
+      {/* TAB 3: CLASAMENT ETAPĂ (Clasamentul managerilor în etapa curentă) */}
+      {activeTab === 'matchdayLeaderboard' && (
+        <div className="space-y-4">
+          {sortedMatchdayMembers.length === 0 ? (
+            <div className="p-6 bg-slate-900/70 border border-slate-800 rounded-3xl text-center text-xs text-slate-400">
+              Clasamentul etapei se sincronizează sau nu există încă membri activi.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="text-slate-400 border-b border-slate-800 text-[11px]">
-                    <th className="py-2 px-1 text-center font-mono">#</th>
-                    <th className="py-2 px-2">Club</th>
-                    <th className="py-2 px-2 text-center font-mono">M</th>
-                    <th className="py-2 px-2 text-center font-mono">V</th>
-                    <th className="py-2 px-2 text-center font-mono">E</th>
-                    <th className="py-2 px-2 text-center font-mono">Î</th>
-                    <th className="py-2 px-2 text-center font-mono">G</th>
-                    <th className="py-2 px-2 text-center font-mono font-bold text-white">Pct</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60 font-mono">
-                  {standings.map((row, idx) => {
-                    const club = resolveClub(row.clubId);
-                    const pos = row.position ?? idx + 1;
-                    const isPlayoff = pos <= 6;
+            <>
+              {/* Podium Top 3 */}
+              {sortedMatchdayMembers.length === 1 ? (
+                <div className="flex justify-center pt-1">
+                  <div
+                    onClick={() => setSelectedMemberForSquad(sortedMatchdayMembers[0])}
+                    className="w-full max-w-[200px] flex flex-col items-center p-3.5 rounded-3xl bg-gradient-to-b from-amber-950/40 via-slate-900 to-slate-900 border-2 border-amber-500/60 text-center shadow-xl shadow-amber-500/10 cursor-pointer hover:scale-102 transition-all"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shadow-md mb-1.5">
+                      👑
+                    </span>
+                    <img
+                      src={sortedMatchdayMembers[0].avatar}
+                      alt={sortedMatchdayMembers[0].name}
+                      className="w-13 h-13 rounded-full object-cover border-2 border-amber-400 mb-1"
+                    />
+                    <span className="text-xs font-black text-white truncate w-full">
+                      {sortedMatchdayMembers[0].name}
+                    </span>
+                    <span className="text-[10px] text-slate-300 truncate w-full">
+                      {sortedMatchdayMembers[0].teamName}
+                    </span>
+                    <span className="font-mono font-black text-sm text-amber-400 mt-1">
+                      {sortedMatchdayMembers[0].matchdayPoints}p
+                    </span>
+                  </div>
+                </div>
+              ) : sortedMatchdayMembers.length === 2 ? (
+                <div className="grid grid-cols-2 gap-3 pt-1 max-w-sm mx-auto w-full">
+                  <div
+                    onClick={() => setSelectedMemberForSquad(sortedMatchdayMembers[0])}
+                    className="flex flex-col items-center p-3.5 rounded-3xl bg-gradient-to-b from-amber-950/40 via-slate-900 to-slate-900 border-2 border-amber-500/60 text-center shadow-xl shadow-amber-500/10 cursor-pointer hover:scale-102 transition-all"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shadow-md mb-1.5">
+                      👑
+                    </span>
+                    <img
+                      src={sortedMatchdayMembers[0].avatar}
+                      alt={sortedMatchdayMembers[0].name}
+                      className="w-13 h-13 rounded-full object-cover border-2 border-amber-400 mb-1"
+                    />
+                    <span className="text-xs font-black text-white truncate w-full">
+                      {sortedMatchdayMembers[0].name}
+                    </span>
+                    <span className="text-[10px] text-slate-300 truncate w-full">
+                      {sortedMatchdayMembers[0].teamName}
+                    </span>
+                    <span className="font-mono font-black text-sm text-amber-400 mt-1">
+                      {sortedMatchdayMembers[0].matchdayPoints}p
+                    </span>
+                  </div>
+
+                  <div
+                    onClick={() => setSelectedMemberForSquad(sortedMatchdayMembers[1])}
+                    className="flex flex-col items-center p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center mt-2 cursor-pointer hover:border-slate-700 transition-all hover:scale-102"
+                  >
+                    <span className="w-6 h-6 rounded-full bg-slate-400 text-slate-950 font-black text-xs flex items-center justify-center shadow-md mb-1.5">
+                      2
+                    </span>
+                    <img
+                      src={sortedMatchdayMembers[1].avatar}
+                      alt={sortedMatchdayMembers[1].name}
+                      className="w-11 h-11 rounded-full object-cover border-2 border-slate-400 mb-1"
+                    />
+                    <span className="text-xs font-bold text-white truncate w-full">
+                      {sortedMatchdayMembers[1].name}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate w-full">
+                      {sortedMatchdayMembers[1].teamName}
+                    </span>
+                    <span className="font-mono font-bold text-xs text-amber-400 mt-1">
+                      {sortedMatchdayMembers[1].matchdayPoints}p
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  {/* 2nd place */}
+                  <div
+                    onClick={() => setSelectedMemberForSquad(sortedMatchdayMembers[1])}
+                    className="flex flex-col items-center p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center mt-3 cursor-pointer hover:border-slate-700 transition-all hover:scale-102"
+                  >
+                    <span className="w-6 h-6 rounded-full bg-slate-400 text-slate-950 font-black text-xs flex items-center justify-center shadow-md mb-1.5">
+                      2
+                    </span>
+                    <img
+                      src={sortedMatchdayMembers[1].avatar}
+                      alt={sortedMatchdayMembers[1].name}
+                      className="w-11 h-11 rounded-full object-cover border-2 border-slate-400 mb-1"
+                    />
+                    <span className="text-xs font-bold text-white truncate w-full">
+                      {sortedMatchdayMembers[1].name}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate w-full">
+                      {sortedMatchdayMembers[1].teamName}
+                    </span>
+                    <span className="font-mono font-bold text-xs text-amber-400 mt-1">
+                      {sortedMatchdayMembers[1].matchdayPoints}p
+                    </span>
+                  </div>
+
+                  {/* 1st place */}
+                  <div
+                    onClick={() => setSelectedMemberForSquad(sortedMatchdayMembers[0])}
+                    className="flex flex-col items-center p-3.5 rounded-3xl bg-gradient-to-b from-amber-950/40 via-slate-900 to-slate-900 border-2 border-amber-500/60 text-center shadow-xl shadow-amber-500/10 cursor-pointer hover:scale-102 transition-all"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center shadow-md mb-1.5">
+                      👑
+                    </span>
+                    <img
+                      src={sortedMatchdayMembers[0].avatar}
+                      alt={sortedMatchdayMembers[0].name}
+                      className="w-13 h-13 rounded-full object-cover border-2 border-amber-400 mb-1"
+                    />
+                    <span className="text-xs font-black text-white truncate w-full">
+                      {sortedMatchdayMembers[0].name}
+                    </span>
+                    <span className="text-[10px] text-slate-300 truncate w-full">
+                      {sortedMatchdayMembers[0].teamName}
+                    </span>
+                    <span className="font-mono font-black text-sm text-amber-400 mt-1">
+                      {sortedMatchdayMembers[0].matchdayPoints}p
+                    </span>
+                  </div>
+
+                  {/* 3rd place */}
+                  <div
+                    onClick={() => setSelectedMemberForSquad(sortedMatchdayMembers[2])}
+                    className="flex flex-col items-center p-3 rounded-2xl bg-slate-900/80 border border-slate-800 text-center mt-3 cursor-pointer hover:border-slate-700 transition-all hover:scale-102"
+                  >
+                    <span className="w-6 h-6 rounded-full bg-amber-700 text-white font-black text-xs flex items-center justify-center shadow-md mb-1.5">
+                      3
+                    </span>
+                    <img
+                      src={sortedMatchdayMembers[2].avatar}
+                      alt={sortedMatchdayMembers[2].name}
+                      className="w-11 h-11 rounded-full object-cover border-2 border-amber-700 mb-1"
+                    />
+                    <span className="text-xs font-bold text-white truncate w-full">
+                      {sortedMatchdayMembers[2].name}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate w-full">
+                      {sortedMatchdayMembers[2].teamName}
+                    </span>
+                    <span className="font-mono font-bold text-xs text-amber-400 mt-1">
+                      {sortedMatchdayMembers[2].matchdayPoints}p
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Full Matchday List */}
+              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                    Ierarhie Etapă {effectiveGameweek ? `#${effectiveGameweek}` : ''}
+                  </h4>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {hasActiveLiveMatch ? '🔴 Live' : 'Oficial'}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {sortedMatchdayMembers.map((member, idx) => {
+                    const isMe = member.id === user.id;
 
                     return (
-                      <tr
-                        key={`${row.clubId}_${pos}`}
-                        className="hover:bg-slate-800/40 transition-colors"
+                      <div
+                        key={member.id}
+                        onClick={() => setSelectedMemberForSquad(member)}
+                        className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer hover:border-slate-600 ${
+                          isMe
+                            ? 'bg-emerald-950/40 border-emerald-500/60 shadow-md'
+                            : 'bg-slate-800/40 border-slate-800'
+                        }`}
                       >
-                        <td className="py-2.5 px-1 text-center font-bold">
+                        <div className="flex items-center gap-3 min-w-0">
                           <span
-                            className={`w-5 h-5 rounded-md inline-flex items-center justify-center text-[11px] ${
-                              isPlayoff
-                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                                : 'text-slate-400'
+                            className={`w-6 text-center font-mono font-bold text-xs ${
+                              idx === 0
+                                ? 'text-amber-400'
+                                : idx === 1
+                                ? 'text-slate-300'
+                                : idx === 2
+                                ? 'text-amber-600'
+                                : 'text-slate-500'
                             }`}
                           >
-                            {pos}
+                            #{idx + 1}
                           </span>
-                        </td>
 
-                        <td className="py-2.5 px-2 font-sans font-semibold text-white">
-                          <div className="flex items-center gap-2">
-                            {row.clubLogo ? (
-                              <img src={row.clubLogo} alt={row.clubName || club?.name} className="w-4 h-4 object-contain shrink-0" />
-                            ) : (
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{ backgroundColor: club?.logoColor || '#666' }}
-                              />
-                            )}
-                            <span className="truncate max-w-[140px]">
-                              {row.clubName || club?.name || row.clubId}
+                          <img
+                            src={member.avatar}
+                            alt={member.name}
+                            className="w-10 h-10 rounded-full object-cover border border-slate-700 shrink-0"
+                          />
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-white truncate">
+                                {member.name}
+                              </span>
+                              {isMe && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500 text-slate-950">
+                                  Tu
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] text-slate-400 block truncate">
+                              {member.teamName}
+                            </span>
+                            <span className="text-[10px] text-slate-500 font-mono">
+                              Lot: {formatCurrency(member.squadValue)}
                             </span>
                           </div>
-                        </td>
+                        </div>
 
-                        <td className="py-2.5 px-2 text-center text-slate-300">{row.played}</td>
-                        <td className="py-2.5 px-2 text-center text-slate-300">{row.won}</td>
-                        <td className="py-2.5 px-2 text-center text-slate-300">{row.drawn}</td>
-                        <td className="py-2.5 px-2 text-center text-slate-300">{row.lost}</td>
-                        <td className="py-2.5 px-2 text-center text-slate-400 text-[11px]">
-                          {row.gf}:{row.ga}
-                        </td>
-                        <td className="py-2.5 px-2 text-center font-bold text-amber-400 text-sm">
-                          {row.points}
-                        </td>
-                      </tr>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-right">
+                            <span className="font-mono font-bold text-sm text-amber-400 block">
+                              {member.matchdayPoints} pts
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-mono block">
+                              Total: {member.totalPoints}p
+                            </span>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-slate-500" />
+                        </div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+                </div>
+              </div>
+            </>
           )}
-
-          <div className="mt-3 pt-3 border-t border-slate-800 flex items-center gap-4 text-[11px] text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Locurile 1-6: Play-off
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-slate-500" /> Locurile 7-16: Play-out
-            </span>
-          </div>
         </div>
       )}
 
-      {/* TAB 4: TOP JUCĂTORI (SORTARE PE POZIȚII & TOP GENERAL) */}
-      {activeTab === 'topPerformers' && (
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 space-y-3.5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-white">
-                {topPositionFilter === 'ALL'
-                  ? 'Top General Fotbaliști Fantasy'
-                  : topPositionFilter === 'GK'
-                  ? 'Top Portari (P) Superliga'
-                  : topPositionFilter === 'DEF'
-                  ? 'Top Fundași (D) Superliga'
-                  : topPositionFilter === 'MID'
-                  ? 'Top Mijlocași (M) Superliga'
-                  : 'Top Atacanți (A) Superliga'}
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                Ierarhie după punctajul total oficial acumulat
-              </p>
-            </div>
-            <span className="text-[10px] text-slate-400 font-mono bg-slate-800 px-2 py-0.5 rounded-full">
-              Superliga 24/25
-            </span>
-          </div>
-
-          {/* Position Selector Pills */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-950/80 border border-slate-800 rounded-2xl overflow-x-auto">
-            <button
-              onClick={() => setTopPositionFilter('ALL')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                topPositionFilter === 'ALL'
-                  ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              General (Toți)
-            </button>
-            <button
-              onClick={() => setTopPositionFilter('GK')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 ${
-                topPositionFilter === 'GK'
-                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-              Portari (P)
-            </button>
-            <button
-              onClick={() => setTopPositionFilter('DEF')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 ${
-                topPositionFilter === 'DEF'
-                  ? 'bg-blue-500 text-white shadow-md shadow-blue-500/20'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-              Fundași (D)
-            </button>
-            <button
-              onClick={() => setTopPositionFilter('MID')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 ${
-                topPositionFilter === 'MID'
-                  ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              Mijlocași (M)
-            </button>
-            <button
-              onClick={() => setTopPositionFilter('FWD')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1 ${
-                topPositionFilter === 'FWD'
-                  ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-              Atacanți (A)
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            {[...players]
-              .filter((p) => topPositionFilter === 'ALL' || p.position === topPositionFilter)
-              .sort((a, b) => b.pointsTotal - a.pointsTotal)
-              .slice(0, 15)
-              .map((p, idx) => {
-                const club = resolveClub(p.clubId);
-                const posFullName = fullPosMap[p.position];
-                const posStyle = posColorMap[p.position];
-                const matchesPlayed = Math.max(p.stats?.matches || 1, 1);
-                const avgPts = (p.pointsTotal / matchesPlayed).toFixed(1);
-
-                return (
-                  <div
-                    key={p.id}
-                    onClick={() => {
-                      const f = getPlayerFixture(p.clubId);
-                      const isStarter = starterIds.includes(p.id);
-                      const isCaptain = squad.captainPlayerId === p.id;
-                      setSelectedPlayerForLive({
-                        player: p,
-                        fixture: f,
-                        isCaptain,
-                        isStarter,
-                      });
-                    }}
-                    className="p-3 rounded-2xl bg-slate-800/40 border border-slate-800 flex items-center justify-between cursor-pointer hover:border-slate-700 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className={`font-mono text-xs font-black w-5 text-center ${
-                        idx === 0 ? 'text-amber-400' : idx === 1 ? 'text-slate-300' : idx === 2 ? 'text-amber-600' : 'text-slate-500'
-                      }`}>
-                        {idx + 1}
-                      </span>
-                      <img
-                        src={p.avatar}
-                        alt={p.name}
-                        className="w-11 h-11 rounded-2xl object-cover border border-slate-700"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}&background=0f172a&color=05df72&bold=true`;
-                        }}
-                      />
-                      <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`inline-flex items-center text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-lg border ${posStyle.bg} ${posStyle.text}`}>
-                            {posFullName}
-                          </span>
-                          <span className="text-xs font-extrabold uppercase tracking-tight text-white">{p.name}</span>
-                        </div>
-                        <div className="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
-                          <span>{club?.shortName}</span>
-                          <span>·</span>
-                          <span className="font-mono text-emerald-400">{formatCurrency(p.marketValue)}</span>
-                          <span>·</span>
-                          <span className="font-mono text-slate-300">Medie {avgPts}p/meci</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right flex flex-col items-end">
-                      <AnimatedScoreBadge score={p.pointsTotal} prefixPlus={false} suffix="pts" size="sm" />
-                      <span className="text-[10px] text-slate-400">+{getPlayerBaseMatchdayPoints(p)} în etapă</span>
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        </div>
+      {/* Modal Lot Manager în Clasament Etapă */}
+      {selectedMemberForSquad && (
+        <ManagerSquadModal
+          member={selectedMemberForSquad}
+          onClose={() => setSelectedMemberForSquad(null)}
+        />
       )}
 
       {/* DEDICATED MODAL: FLUX EVENIMENTE LIVE & PUNCTE */}
