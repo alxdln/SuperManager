@@ -21,6 +21,7 @@ interface PlayerDetailModalProps {
   player: Player | null;
   onClose: () => void;
   onOpenAuction?: (player: Player) => void;
+  zIndexClass?: string;
 }
 
 /**
@@ -66,10 +67,13 @@ interface FormMatchBar {
   minutes: number;
 }
 
-const RecentFormBarChart: React.FC<{ matches: FormMatchBar[] }> = ({ matches }) => {
+const RecentFormBarChart: React.FC<{ matches: FormMatchBar[]; maxPersonalPoints: number }> = ({
+  matches,
+  maxPersonalPoints,
+}) => {
   if (!matches || matches.length === 0) return null;
 
-  const maxPoints = Math.max(35, ...matches.map((m) => Math.abs(m.points)));
+  const safeMax = Math.max(1, maxPersonalPoints);
 
   return (
     <div className="p-3.5 bg-slate-900/90 rounded-2xl border border-slate-800 space-y-2">
@@ -83,40 +87,62 @@ const RecentFormBarChart: React.FC<{ matches: FormMatchBar[] }> = ({ matches }) 
         </span>
       </div>
 
-      <div className="h-28 flex items-end justify-between gap-2 pt-5 pb-1 px-1 border-b border-slate-800">
+      <div className="flex items-end justify-between gap-2 pt-2 pb-1 px-1 border-b border-slate-800">
         {matches.map((m, idx) => {
-          const heightPct = Math.max(12, Math.min(100, Math.round((Math.abs(m.points) / maxPoints) * 100)));
           const isNegative = m.points < 0;
           const isZero = m.points === 0;
+          const heightPct =
+            isNegative || isZero
+              ? 0
+              : Math.max(8, Math.min(100, Math.round((m.points / safeMax) * 100)));
 
-          const barColor = isNegative
-            ? 'bg-rose-500 shadow-rose-500/20'
+          const textColor = isNegative
+            ? 'text-orange-600'
+            : m.points < 25
+            ? 'text-yellow-400'
+            : m.points < 100
+            ? 'text-white'
+            : m.points < 150
+            ? 'text-green-500'
+            : 'text-[#39ff14]';
+
+          const barClass = isNegative
+            ? 'bg-rose-500 rounded-b-sm shadow-rose-500/20'
             : isZero
-            ? 'bg-slate-700'
-            : m.points >= 30
-            ? 'bg-emerald-400 shadow-emerald-400/20'
-            : m.points >= 15
-            ? 'bg-teal-400 shadow-teal-400/20'
-            : 'bg-blue-400 shadow-blue-400/20';
+            ? 'bg-slate-600 rounded-t-sm'
+            : m.points < 25
+            ? 'bg-yellow-400 rounded-t-lg shadow-yellow-400/20'
+            : m.points < 100
+            ? 'bg-white rounded-t-lg shadow-white/15'
+            : m.points < 150
+            ? 'bg-green-500 rounded-t-lg shadow-green-500/20'
+            : 'bg-[#39ff14] rounded-t-lg shadow-[0_0_8px_rgba(57,255,20,0.65)]';
+
+          const barStyle: React.CSSProperties = isNegative
+            ? { height: '5px' }
+            : isZero
+            ? { height: '4px' }
+            : { height: `${heightPct}%` };
 
           return (
-            <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group relative">
-              <span
-                className={`text-[10px] font-mono font-black tabular-nums ${
-                  isNegative ? 'text-rose-400' : isZero ? 'text-slate-500' : 'text-emerald-400'
-                }`}
-              >
+            <div key={idx} className="flex-1 flex flex-col items-center gap-1 group">
+              <span className={`text-[10px] font-mono font-black tabular-nums ${textColor}`}>
                 {m.points > 0 ? `+${m.points}` : m.points}
               </span>
 
-              <div
-                style={{ height: `${heightPct}%` }}
-                className={`w-full max-w-[28px] rounded-t-lg transition-all duration-300 shadow-sm ${barColor}`}
-                title={`vs ${m.opponent} (${m.minutes}')`}
-              />
+              <div className="w-full h-20 flex items-end justify-center border-b border-slate-700/70">
+                <div
+                  style={barStyle}
+                  className={`w-full max-w-[28px] transition-all duration-300 shadow-sm ${barClass}`}
+                  title={`vs ${m.opponent} (${m.minutes}')`}
+                />
+              </div>
 
-              <span className="text-[10px] font-mono font-medium text-slate-400 tracking-tight">
+              <span className="text-[10px] font-mono font-medium text-slate-400 tracking-tight leading-none mt-0.5">
                 {m.label}
+              </span>
+              <span className="text-[9px] font-mono text-slate-500 leading-none">
+                {Math.max(0, Math.round(m.minutes || 0))}&apos;
               </span>
             </div>
           );
@@ -126,7 +152,12 @@ const RecentFormBarChart: React.FC<{ matches: FormMatchBar[] }> = ({ matches }) 
   );
 };
 
-export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, onClose, onOpenAuction }) => {
+export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
+  player,
+  onClose,
+  onOpenAuction,
+  zIndexClass = 'z-50',
+}) => {
   const { user, squad, clubs, setCaptain, squadCount, gkCount } = useFantasy();
   const resolveClub = (clubId?: string) =>
     clubId ? clubs.find((c) => c.id === clubId) || SUPERLIGA_CLUBS.find((c) => c.id === clubId) : undefined;
@@ -219,6 +250,16 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
 
   formMatches.reverse();
 
+  // Maxim personal din toate meciurile reale ale jucătorului
+  const allRealPoints: number[] = [];
+  if (player.lastMatchDetails) {
+    allRealPoints.push(player.lastMatchDetails.points || 0);
+  }
+  allPastMatches
+    .filter((m) => lastGw === undefined || m.matchday !== lastGw)
+    .forEach((m) => allRealPoints.push(m.points || 0));
+  const playerMaxPoints = Math.max(1, ...allRealPoints.filter((p) => p > 0));
+
   // Native Mobile Swipe-to-Back Handlers
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0].clientX;
@@ -264,7 +305,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md transition-opacity duration-200"
+      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md transition-opacity duration-200`}
       style={{
         opacity: isExiting ? 0 : Math.max(0.3, 1 - dragX / 350),
       }}
@@ -431,7 +472,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
           </div>
 
           {/* 1. Bar Chart: Forma Recentă (Ultimele Etape) */}
-          <RecentFormBarChart matches={formMatches} />
+          <RecentFormBarChart matches={formMatches} maxPersonalPoints={playerMaxPoints} />
 
           {/* 2. Ultimul Meci (Detaliat complet) */}
           <div className="space-y-2">

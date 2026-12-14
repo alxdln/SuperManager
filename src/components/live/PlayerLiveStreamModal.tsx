@@ -90,6 +90,7 @@ const RO_EVENT_TITLES: Record<string, string> = {
   keeper_sweeper: 'Ieșire din poartă',
   high_claim: 'Centrare Reținută',
   clean_sheet_bonus: 'Poartă Intactă (Clean Sheet)',
+  captain_bonus: 'Bonus Căpitan (×2)',
   starter_bonus: 'Prezență Titular',
   substitute_in_bonus: 'Intrat de pe bancă',
   sub_in: 'Intrat de pe bancă',
@@ -998,8 +999,25 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       : playerDemoEvents.length > 0
       ? eventsSum
       : resolvedBasePoints || (playerEvents.length > 0 ? eventsSum : 0);
-  // Punctajul afișat pe jucător este strict 1x; x2 se aplică exclusiv la finalizare în clasamentul ligii
-  const totalEarned = basePoints;
+  const hasCaptainBonusCard =
+    isCaptain && isMatchFinished && !isOverdraftPenalized && basePoints !== 0;
+  const totalEarned = hasCaptainBonusCard ? basePoints * 2 : basePoints;
+
+  const playerEventsWithCaptain = useMemo(() => {
+    if (!hasCaptainBonusCard) return playerEvents;
+    const captainEvent: MatchLiveEvent = {
+      id: `sm_ev_ctx_captain_${player.id}`,
+      minute: 999,
+      type: 'captain_bonus',
+      title: 'Bonus Căpitan (×2)',
+      playerId: player.id,
+      playerName: player.name,
+      clubId: player.clubId,
+      pointsChange: basePoints,
+      description: 'Bonus Căpitan (×2)',
+    };
+    return [captainEvent, ...playerEvents];
+  }, [hasCaptainBonusCard, playerEvents, player.id, player.name, player.clubId, basePoints]);
 
   const getEventIcon = (type: MatchLiveEvent['type']) => {
     switch (type) {
@@ -1049,6 +1067,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
       case 'keeper_sweeper': return '🏃';
       case 'high_claim': return '👐';
       case 'clean_sheet_bonus': return '🏰';
+      case 'captain_bonus': return '👑';
 
       // Meci
       case 'match_won': return '🏆';
@@ -1155,11 +1174,15 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
               ) : (
                 <>
                   <AnimatedScoreBadge score={totalEarned} prefixPlus={true} suffix="pts" size="lg" />
-                  {isCaptain && (
+                  {isCaptain && isMatchFinished && !isOverdraftPenalized ? (
+                    <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
+                      ({basePoints > 0 ? `+${basePoints}` : basePoints}p × 2 Căpitan)
+                    </span>
+                  ) : isCaptain ? (
                     <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
                       x2 puncte la finalizarea meciului
                     </span>
-                  )}
+                  ) : null}
                 </>
               )}
             </div>
@@ -1263,12 +1286,12 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {activeTab === 'player' && (
             <>
-              {playerEvents.length > 0 ? (
+              {playerEventsWithCaptain.length > 0 ? (
                 <div className="space-y-2.5">
                   <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
                     Acțiuni Înregistrate în Timp Real
                   </span>
-                  {playerEvents.map((ev) => {
+                  {playerEventsWithCaptain.map((ev) => {
                     const eventPoints = ev.pointsChange;
                     const eventTitle = (
                       ev.title ||

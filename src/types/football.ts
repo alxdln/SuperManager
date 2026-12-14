@@ -310,6 +310,7 @@ export type MatchEventType =
   | 'high_claim'
   // Meci & Prezență
   | 'clean_sheet_bonus'
+  | 'captain_bonus'
   | 'starter_bonus'
   | 'substitute_in_bonus'
   | 'sub_in'

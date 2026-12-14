@@ -325,9 +325,15 @@ export const LiveMatchdayView: React.FC = () => {
     });
   };
 
-  // Calculare punctaj curent pentru un jucător (strict 1x din etapa curentă; x2 intră doar la finalizare în clasament)
+  // Calculare punctaj afișat în pagina MECI: 1x în timpul meciului, ×2 pentru căpitan doar după FT
   const getPlayerMatchdayPoints = (p: Player): number => {
-    return getPlayerBaseMatchdayPoints(p);
+    const basePts = getPlayerBaseMatchdayPoints(p);
+    const fixture = getPlayerFixture(p.clubId);
+    const isFinishedCaptain =
+      starterIds.includes(p.id) &&
+      squad.captainPlayerId === p.id &&
+      Boolean(fixture?.isFinished);
+    return isFinishedCaptain ? basePts * 2 : basePts;
   };
 
   // Sortare Titulari descrescător după puncte (sau alfabetic când soldul e negativ ca să nu dezvăluim ordinea punctelor)
@@ -368,8 +374,11 @@ export const LiveMatchdayView: React.FC = () => {
     const oppClub = resolveClub(oppClubId);
 
     const currentBasePts = getPlayerBaseMatchdayPoints(player);
-    const ptsEarned = currentBasePts;
-    const isFinished = fixture?.isFinished;
+    const isFinished = Boolean(fixture?.isFinished);
+    const ptsEarned =
+      isStarter && isCaptain && isFinished && !isOverdraftPenalized
+        ? currentBasePts * 2
+        : currentBasePts;
     const hidePlayerLivePoints =
       !BETA_FEATURES.unlockLivePlayerDetailsForAll &&
       (!user.membership || user.membership === 'gratuit') &&
@@ -438,7 +447,7 @@ export const LiveMatchdayView: React.FC = () => {
               <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate">{player.name}</span>
               {isCaptain && (
                 <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.2 rounded-md">
-                  x2 puncte la finalizarea meciului
+                  {isFinished ? '×2 Bonus Căpitan' : 'x2 puncte la finalizarea meciului'}
                 </span>
               )}
             </div>
@@ -1055,7 +1064,7 @@ export const LiveMatchdayView: React.FC = () => {
                       .map((ev) => {
                       const isStarter = Object.values(squad.startingSlots).includes(ev.playerId);
                       const isCaptain = squad.captainPlayerId === ev.playerId;
-                      const ptsFinal = ev.pointsChange * (isCaptain ? 2 : 1);
+                      const ptsFinal = ev.pointsChange * (isCaptain && selectedFixture?.isFinished ? 2 : 1);
 
                       return (
                         <div

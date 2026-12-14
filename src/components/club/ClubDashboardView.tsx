@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
-import { LeagueMember, LeagueNewsArticle, Transaction } from '../../types/football';
+import { LeagueMember, LeagueNewsArticle, Player, Transaction } from '../../types/football';
 import { formatCurrency } from '../../utils/scoringEngine';
+import { PlayerDetailModal } from '../player/PlayerDetailModal';
 import {
   Shield,
   Users,
@@ -324,6 +325,33 @@ export const ClubDashboardView: React.FC = () => {
   const [feedFilter, setFeedFilter] = useState<'all' | 'transfers' | 'members'>('all');
   const [copiedCode, setCopiedCode] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [selectedPlayerForDetail, setSelectedPlayerForDetail] = useState<Player | null>(null);
+
+  const playerByNormalizedName = useMemo(() => {
+    const normalize = (val: string) =>
+      val
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+    const map = new Map<string, Player>();
+    for (const p of players) {
+      const exact = p.name.trim().toLowerCase();
+      if (exact && !map.has(exact)) map.set(exact, p);
+      const folded = normalize(p.name);
+      if (folded && !map.has(folded)) map.set(folded, p);
+    }
+    return map;
+  }, [players]);
+
+  const resolveFeedPlayer = (rawName?: string): Player | null => {
+    const clean = String(rawName || '').trim().toLowerCase();
+    if (!clean) return null;
+    const direct = playerByNormalizedName.get(clean);
+    if (direct) return direct;
+    const folded = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return playerByNormalizedName.get(folded) || null;
+  };
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -648,9 +676,25 @@ export const ClubDashboardView: React.FC = () => {
                   {isTransfer && transferInfo ? (
                     <div className="flex items-end justify-between gap-3 flex-wrap">
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-base sm:text-lg font-black text-white leading-tight break-words">
-                          {transferInfo.playerName}
-                        </div>
+                        {(() => {
+                          const linkedPlayer = resolveFeedPlayer(transferInfo.playerName);
+                          if (linkedPlayer) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedPlayerForDetail(linkedPlayer)}
+                                className="text-base sm:text-lg font-black text-white leading-tight break-words hover:text-emerald-400 underline-offset-2 hover:underline cursor-pointer text-left transition-colors"
+                              >
+                                {transferInfo.playerName}
+                              </button>
+                            );
+                          }
+                          return (
+                            <div className="text-base sm:text-lg font-black text-white leading-tight break-words">
+                              {transferInfo.playerName}
+                            </div>
+                          );
+                        })()}
                         <div className="text-sm font-bold text-slate-200 leading-snug break-words">
                           {transferInfo.teamDirection}
                         </div>
@@ -681,6 +725,11 @@ export const ClubDashboardView: React.FC = () => {
           )}
         </div>
       </div>
+
+      <PlayerDetailModal
+        player={selectedPlayerForDetail}
+        onClose={() => setSelectedPlayerForDetail(null)}
+      />
     </div>
   );
 };

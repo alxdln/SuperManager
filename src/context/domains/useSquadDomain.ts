@@ -474,7 +474,9 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
             sportmonksScores,
             sportmonksActiveMatches,
           });
-          pts += playerPts;
+          const isFinishedCaptain =
+            squad.captainPlayerId === pId && Boolean(fixture?.isFinished);
+          pts += isFinishedCaptain ? playerPts * 2 : playerPts;
         }
       }
     });
