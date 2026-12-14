@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   SCORING_RULES,
   SPORTMONKS_OWN_GOAL_TYPE_ID,
+  SPORTMONKS_PENALTY_MISSED_TYPE_ID,
+  SPORTMONKS_PASS_ERROR_TYPE_ID,
+  SPORTMONKS_CROSS_ERROR_TYPE_ID,
   calculateEventPoints,
   calculateContextualPoints,
   calculateLivePointsFromSportmonks,
@@ -10,6 +13,7 @@ import {
   formatFullCurrency,
   calculatePlayerRating,
 } from '../src/utils/scoringEngine.ts';
+import { getPointsTierColor } from '../src/components/common/AnimatedScoreBadge.tsx';
 import {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
@@ -17,6 +21,9 @@ import {
   shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   SPORTMONKS_OWN_GOAL_TYPE_ID as SERVER_OWN_GOAL_TYPE_ID,
+  SPORTMONKS_PENALTY_MISSED_TYPE_ID as SERVER_PENALTY_MISSED_TYPE_ID,
+  SPORTMONKS_PASS_ERROR_TYPE_ID as SERVER_PASS_ERROR_TYPE_ID,
+  SPORTMONKS_CROSS_ERROR_TYPE_ID as SERVER_CROSS_ERROR_TYPE_ID,
 } from '../functions/src/sportmonksScoring.ts';
 import {
   generateRandomStarterSquad,
@@ -28,11 +35,12 @@ describe('SuperManager Scoring Engine Tests', () => {
   describe('Event Points Calculation', () => {
     it('should award correct points for attacking events', () => {
       assert.equal(calculateEventPoints('goal'), 50);
+      assert.equal(calculateEventPoints('penalty_goal'), 40);
       assert.equal(calculateEventPoints('assist'), 25);
       assert.equal(calculateEventPoints('shot_on_target'), 10);
       assert.equal(calculateEventPoints('key_pass'), 5);
       assert.equal(calculateEventPoints('dribble_success'), 5);
-      assert.equal(calculateEventPoints('penalty_won'), 25);
+      assert.equal(calculateEventPoints('penalty_won'), 15);
       assert.equal(calculateEventPoints('pass_forward'), 1);
       assert.equal(calculateEventPoints('long_pass'), 3);
       assert.equal(calculateEventPoints('cross_successful'), 3);
@@ -40,7 +48,9 @@ describe('SuperManager Scoring Engine Tests', () => {
 
     it('should deduct correct points for attacking mistakes', () => {
       assert.equal(calculateEventPoints('pass_error'), -1);
+      assert.equal(calculateEventPoints('cross_error'), -2);
       assert.equal(calculateEventPoints('dispossessed'), -3);
+      assert.equal(calculateEventPoints('offside'), -3);
       assert.equal(calculateEventPoints('shot_missed'), -3);
       assert.equal(calculateEventPoints('big_chance_missed'), -25);
       assert.equal(calculateEventPoints('penalty_missed'), -30);
@@ -48,31 +58,36 @@ describe('SuperManager Scoring Engine Tests', () => {
 
     it('should award correct points for defensive events', () => {
       assert.equal(calculateEventPoints('tackle'), 3);
-      assert.equal(calculateEventPoints('clearance'), 3);
+      assert.equal(calculateEventPoints('last_man_tackle'), 10);
+      assert.equal(calculateEventPoints('clearance'), 1);
       assert.equal(calculateEventPoints('interception'), 3);
       assert.equal(calculateEventPoints('duel_won'), 3);
       assert.equal(calculateEventPoints('aerial_won'), 3);
-      assert.equal(calculateEventPoints('shot_blocked'), 3);
+      assert.equal(calculateEventPoints('shot_blocked'), 1);
       assert.equal(calculateEventPoints('goal_line_clearance'), 25);
     });
 
     it('should deduct correct points for defensive mistakes and discipline', () => {
       assert.equal(calculateEventPoints('duel_lost'), -3);
-      assert.equal(calculateEventPoints('aerial_lost'), -1);
+      assert.equal(calculateEventPoints('aerial_lost'), -3);
       assert.equal(calculateEventPoints('dribbled_past'), -3);
+      assert.equal(calculateEventPoints('error_lead_to_shot'), -10);
       assert.equal(calculateEventPoints('error_lead_to_goal'), -25);
       assert.equal(calculateEventPoints('foul'), -3);
       assert.equal(calculateEventPoints('yellow_card'), -15);
       assert.equal(calculateEventPoints('red_card'), -50);
-      assert.equal(calculateEventPoints('penalty_conceded'), -25);
+      assert.equal(calculateEventPoints('penalty_conceded'), -15);
     });
 
     it('should award correct points for goalkeeper actions', () => {
+      assert.equal(calculateEventPoints('penalty_save'), 50);
       assert.equal(calculateEventPoints('save'), 5);
       assert.equal(calculateEventPoints('save_in_box'), 10);
       assert.equal(calculateEventPoints('punch'), 3);
       assert.equal(calculateEventPoints('keeper_sweeper'), 5);
       assert.equal(calculateEventPoints('high_claim'), 3);
+      assert.equal(calculateEventPoints('team_goal_conceded', 'GK'), -10);
+      assert.equal(calculateEventPoints('team_goal_conceded', 'DEF'), -5);
     });
   });
 
@@ -105,7 +120,7 @@ describe('SuperManager Scoring Engine Tests', () => {
       assert.equal(result.starterBonus, 1); // substitute bonus = +1p
       assert.equal(result.subOutPenalty, 0);
       assert.equal(result.minutesBonus, 2); // Math.floor(20 / 10) = 2p
-      assert.equal(result.matchResultBonus, 5); // Draw (+5p)
+      assert.equal(result.matchResultBonus, 0); // Draw (0p)
 
       const serverResult = calculateContextualPointsServer({
         position: 'FWD',
@@ -207,11 +222,21 @@ describe('SuperManager Scoring Engine Tests', () => {
       const draw = calculateContextualPoints({
         minutesPlayed: 90,
         isStarter: true,
-        teamGoalsFor: 2,
-        teamGoalsAgainst: 2,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 1,
         isFinished: true,
       });
-      assert.equal(draw.matchResultBonus, 5);
+      assert.equal(draw.matchResultBonus, 0);
+      assert.ok(!draw.breakdown.some((b) => b.includes('Egal')));
+
+      const serverDraw = calculateContextualPointsServer({
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 1,
+        teamGoalsAgainst: 1,
+        isFinished: true,
+      });
+      assert.equal(serverDraw.matchResultBonus, 0);
 
       const loss = calculateContextualPoints({
         minutesPlayed: 90,
@@ -221,6 +246,56 @@ describe('SuperManager Scoring Engine Tests', () => {
         isFinished: true,
       });
       assert.equal(loss.matchResultBonus, -15);
+    });
+
+    it('should deduct -10p per goal conceded for GK (-20p for 2 goals) vs -5p for DEF (-10p for 2 goals)', () => {
+      const gkRes = calculateContextualPoints({
+        position: 'GK',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 0,
+        teamGoalsAgainst: 2,
+        isFinished: false,
+      });
+      assert.equal(gkRes.teamConcededPoints, -20);
+      assert.ok(gkRes.breakdown.includes('Gol primit: 2 × (-10p)'));
+      assert.ok(!gkRes.breakdown.some((b) => b.includes('Gol primit de echipă')));
+      // +5 (titular) - 20 (2 goluri primite portar) = -15
+      assert.equal(gkRes.totalContextualPoints, -15);
+
+      const gkServer = calculateContextualPointsServer({
+        position: 'GK',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 0,
+        teamGoalsAgainst: 2,
+        isFinished: false,
+      });
+      assert.equal(gkServer.teamConcededPoints, -20);
+      assert.equal(gkServer.totalContextualPoints, -15);
+
+      const defRes = calculateContextualPoints({
+        position: 'DEF',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 0,
+        teamGoalsAgainst: 2,
+        isFinished: false,
+      });
+      assert.equal(defRes.teamConcededPoints, -10);
+      assert.ok(defRes.breakdown.includes('Gol primit de echipă: 2 × (-5p)'));
+      assert.equal(defRes.totalContextualPoints, -5);
+
+      const defServer = calculateContextualPointsServer({
+        position: 'DEF',
+        minutesPlayed: 90,
+        isStarter: true,
+        teamGoalsFor: 0,
+        teamGoalsAgainst: 2,
+        isFinished: false,
+      });
+      assert.equal(defServer.teamConcededPoints, -10);
+      assert.equal(defServer.totalContextualPoints, -5);
     });
 
     it('should return 0 contextual points when minutesPlayed is 0 for every position and result', () => {
@@ -363,12 +438,55 @@ describe('SuperManager Scoring Engine Tests', () => {
         ],
         0
       );
-      assertParity('Blocked shot 97 active', [{ type_id: 97, value: 1 }], 3);
+      assertParity('Blocked shot 97 active (+1p)', [{ type_id: 97, value: 1 }], 1);
+      assertParity('Clearance 101 active (+1p)', [{ type_id: 101, value: 1 }], 1);
+      assertParity('Last man tackle 583 active (+10p)', [{ type_id: 583, value: 1 }], 10);
+      assertParity('Aerial lost 27266 active (-3p)', [{ type_id: 27266, value: 1 }], -3);
+      assertParity('Offside 51 active (-3p)', [{ type_id: 51, value: 1 }], -3);
+      assertParity('Error lead to shot 48997 active (-10p)', [{ type_id: 48997, value: 1 }], -10);
       assertParity('Foul 56 active', [{ type_id: 56, value: 1 }], -3);
-      assertParity('Penalty saved 113 active', [{ type_id: 113, value: 1 }], 25);
+      assertParity('Penalty saved 113 active (+50p)', [{ type_id: 113, value: 1 }], 50);
 
-      // Autogol -25p
+      // Autogol -25p & Penalty ratat -30p
       assertParity('Own goal synthetic detail', [{ type_id: SPORTMONKS_OWN_GOAL_TYPE_ID, value: 1 }], -25);
+      assert.equal(SPORTMONKS_PENALTY_MISSED_TYPE_ID, SERVER_PENALTY_MISSED_TYPE_ID);
+      assertParity('Penalty missed synthetic detail (-30p)', [{ type_id: SPORTMONKS_PENALTY_MISSED_TYPE_ID, value: 1 }], -30);
+
+      // Gol din actiune vs gol din penalty (deduplicare 52 + 111)
+      assertParity(
+        'Open-play + penalty goal deduplication (52:2, 111:1 => 1x50 + 1x40 = 90p)',
+        [
+          { type_id: 52, value: 2 },
+          { type_id: 111, value: 1 },
+        ],
+        90
+      );
+
+      // Sportmonks v3: 115 = Penalty Won (+15p), 114 = Penalty Committed (-15p), 85 = Yellow-Red (-50p anuleaza 84)
+      assert.equal(SPORTMONKS_PASS_ERROR_TYPE_ID, SERVER_PASS_ERROR_TYPE_ID);
+      assert.equal(SPORTMONKS_CROSS_ERROR_TYPE_ID, SERVER_CROSS_ERROR_TYPE_ID);
+      assertParity('Penalty won 115 (+15p)', [{ type_id: 115, value: 1 }], 15);
+      assertParity('Penalty committed 114 (-15p)', [{ type_id: 114, value: 1 }], -15);
+      assertParity('Second yellow 85 (-50p) cancels yellow 84', [{ type_id: 84, value: 1 }, { type_id: 85, value: 1 }], -50);
+      assertParity('Invalid legacy ID 82 ignored (0p)', [{ type_id: 82, value: 1 }], 0);
+      assertParity('Goals conceded 88 ignored in action points (handled contextually)', [{ type_id: 88, value: 2 }], 0);
+      assertParity(
+        'Pass errors (80:10, 116:7) + penalty committed 114 (-11p)',
+        [
+          { type_id: 80, value: 10 },
+          { type_id: 116, value: 7 },
+          { type_id: 114, value: 1 },
+        ],
+        -11
+      );
+      assertParity(
+        'Cross errors (98:4, 99:1 => +3 - 6 = -3p)',
+        [
+          { type_id: 98, value: 4 },
+          { type_id: 99, value: 1 },
+        ],
+        -3
+      );
     });
   });
 
@@ -511,8 +629,28 @@ describe('SuperManager Scoring Engine Tests', () => {
         { minute: 40, typeId: 116, pts: 1 },
         { minute: 40, typeId: 116, pts: 1 },
         { minute: 40, typeId: 116, pts: 1 },
-        { minute: 40, typeId: 114, pts: -1 },
-        { minute: 40, typeId: 114, pts: -1 },
+        { minute: 40, typeId: SERVER_PASS_ERROR_TYPE_ID, pts: -1 },
+        { minute: 40, typeId: SERVER_PASS_ERROR_TYPE_ID, pts: -1 },
+      ]);
+    });
+
+    it('records 115 (+15p), 114 (-15p) and cross errors (98 - 99 -> 999098 -2p) in actionTimeline', () => {
+      const timeline = computeUpdatedActionTimeline(
+        [],
+        [
+          { type_id: 115, value: 1 },
+          { type_id: 114, value: 1 },
+          { type_id: 98, value: 2 },
+          { type_id: 99, value: 1 },
+        ],
+        [],
+        55
+      );
+      assert.deepEqual(timeline, [
+        { minute: 55, typeId: 99, pts: 3 },
+        { minute: 55, typeId: SERVER_CROSS_ERROR_TYPE_ID, pts: -2 },
+        { minute: 55, typeId: 115, pts: 15 },
+        { minute: 55, typeId: 114, pts: -15 },
       ]);
     });
   });
@@ -635,6 +773,20 @@ describe('SuperManager Scoring Engine Tests', () => {
         },
       ];
       assert.equal(shouldKeepRoundActive(fixtures, nowMs), false);
+    });
+  });
+
+  describe('getPointsTierColor (Score Tier Thresholds)', () => {
+    it('returns the expected color classes for <0, <25, <100, <150 and >=150', () => {
+      assert.ok(getPointsTierColor(-5).includes('text-orange-600'));
+      assert.ok(getPointsTierColor(0).includes('text-yellow-400'));
+      assert.ok(getPointsTierColor(24).includes('text-yellow-400'));
+      assert.ok(getPointsTierColor(25).includes('text-white'));
+      assert.ok(getPointsTierColor(99).includes('text-white'));
+      assert.ok(getPointsTierColor(100).includes('text-green-500'));
+      assert.ok(getPointsTierColor(149).includes('text-green-500'));
+      assert.ok(getPointsTierColor(150).includes('text-[#39ff14]'));
+      assert.ok(getPointsTierColor(180).includes('text-[#39ff14]'));
     });
   });
 });

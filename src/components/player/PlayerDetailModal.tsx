@@ -491,7 +491,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({ player, on
                           ? `+${resPts}p (Egal)`
                           : resPts < 0
                           ? `${resPts}p (Înfrângere)`
-                          : '0p';
+                          : '0p (Egal)';
                       return <span className={`font-mono font-bold ${colorCls}`}>{label}</span>;
                     })()}
                   </div>

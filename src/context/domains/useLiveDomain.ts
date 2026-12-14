@@ -215,24 +215,29 @@ export function useLiveDomain({
     return () => unsubscribe();
   }, [isAuthenticated, userId, setMasterPlayers]);
 
-  // Între FT și auto-finalizarea la +5 min, păstrăm scorurile provizorii din fixture_player_stats
-  const unfinalizedFinishedFixtures = useMemo(() => {
-    const finalizedSet = new Set(finalizedMatchIds.map((id) => String(id)));
-    return (fixtures || []).filter((f) => {
-      if (!f || !f.isFinished) return false;
-      const fid = String(f.id);
-      const rawId = fid.replace(/^fix_/, '');
-      return !finalizedSet.has(fid) && !finalizedSet.has(rawId);
-    });
-  }, [fixtures, finalizedMatchIds]);
+  // Păstrăm acțiunile și detaliile jucătorilor din fixture_player_stats pentru TOATE meciurile
+  // finalizate ale etapei curente (pe toată durata etapei, indiferent de finalizarea clasamentului)
+  const finishedFixtures = useMemo(() => {
+    return (fixtures || []).filter((f) => Boolean(f && f.isFinished));
+  }, [fixtures]);
 
-  const unfinalizedFinishedKey = useMemo(
-    () => unfinalizedFinishedFixtures.map((f) => `${f.id}:${f.homeScore}-${f.awayScore}`).join('|'),
-    [unfinalizedFinishedFixtures]
+  const finishedFixturesKey = useMemo(
+    () => {
+      const finalizedSet = new Set(finalizedMatchIds.map((id) => String(id)));
+      return finishedFixtures
+        .map((f) => {
+          const fid = String(f.id);
+          const rawId = fid.replace(/^fix_/, '');
+          const isFinalized = finalizedSet.has(fid) || finalizedSet.has(rawId) ? '1' : '0';
+          return `${fid}:${f.homeScore}-${f.awayScore}:${isFinalized}`;
+        })
+        .join('|');
+    },
+    [finishedFixtures, finalizedMatchIds]
   );
 
   useEffect(() => {
-    if (!isAuthenticated || !auth.currentUser || unfinalizedFinishedFixtures.length === 0) {
+    if (!isAuthenticated || !auth.currentUser || finishedFixtures.length === 0) {
       setProvisionalFtScores(new Map());
       setProvisionalFtPlayerDetails(new Map());
       return;
@@ -263,7 +268,7 @@ export function useLiveDomain({
       }
 
       await Promise.all(
-        unfinalizedFinishedFixtures.map(async (f) => {
+        finishedFixtures.map(async (f) => {
           const fid = String(f.id).trim();
           const rawId = fid.replace(/^fix_/, '');
           try {
@@ -367,7 +372,7 @@ export function useLiveDomain({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, userId, unfinalizedFinishedKey]);
+  }, [isAuthenticated, userId, finishedFixturesKey]);
 
   const effectiveSportmonksScores = useMemo(() => {
     const merged = new Map<number, number>(provisionalFtScores);

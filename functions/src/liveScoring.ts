@@ -7,6 +7,9 @@ import { ensureLineupSnapshot, positiveInt } from './lineup.js';
 import { getOwnedSquadIds, ownedPlayersCollection } from './ownership.js';
 import {
   SPORTMONKS_OWN_GOAL_TYPE_ID,
+  SPORTMONKS_PENALTY_MISSED_TYPE_ID,
+  SPORTMONKS_PASS_ERROR_TYPE_ID,
+  SPORTMONKS_CROSS_ERROR_TYPE_ID,
   SCORING_RULES,
   SPORTMONKS_ACTION_POINTS,
   extractDetailValue,
@@ -21,6 +24,9 @@ import {
 
 export {
   SPORTMONKS_OWN_GOAL_TYPE_ID,
+  SPORTMONKS_PENALTY_MISSED_TYPE_ID,
+  SPORTMONKS_PASS_ERROR_TYPE_ID,
+  SPORTMONKS_CROSS_ERROR_TYPE_ID,
   SCORING_RULES,
   SPORTMONKS_ACTION_POINTS,
   extractDetailValue,
@@ -219,6 +225,7 @@ function extractRealDetailedStatsServer(
         add('yellowCards', val);
         break;
       case 83:
+      case 85:
         add('redCards', val);
         break;
     }
@@ -365,6 +372,7 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
     match?.awayTeamId;
 
   const ownGoalsBySmId = new Map<number, number>();
+  const missedPenaltiesBySmId = new Map<number, number>();
   const subInMinuteByPlayerId = new Map<number, number>();
   const subOutMinuteByPlayerId = new Map<number, number>();
   const rawEvents = Array.isArray(match?.events) ? match.events : [];
@@ -373,6 +381,12 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
       const pid = Number(ev?.player_id || ev?.sportmonksId);
       if (Number.isFinite(pid) && pid > 0) {
         ownGoalsBySmId.set(pid, (ownGoalsBySmId.get(pid) ?? 0) + 1);
+      }
+    }
+    if (Number(ev?.type_id) === 17) {
+      const pid = Number(ev?.player_id || ev?.sportmonksId);
+      if (Number.isFinite(pid) && pid > 0) {
+        missedPenaltiesBySmId.set(pid, (missedPenaltiesBySmId.get(pid) ?? 0) + 1);
       }
     }
     const evCode = String(
@@ -401,13 +415,23 @@ function buildFixturePlayerStats(match: any): BuiltFixturePlayerStats {
     if (!smPlayerId || isNaN(smPlayerId)) continue;
 
     const rawDetails = Array.isArray(entry.details)
-      ? entry.details.filter((d: any) => Number(d?.type_id) !== SPORTMONKS_OWN_GOAL_TYPE_ID)
+      ? entry.details.filter(
+          (d: any) =>
+            Number(d?.type_id) !== SPORTMONKS_OWN_GOAL_TYPE_ID &&
+            Number(d?.type_id) !== SPORTMONKS_PENALTY_MISSED_TYPE_ID
+        )
       : [];
     const ownGoalsCount = ownGoalsBySmId.get(smPlayerId) ?? 0;
-    const details =
-      ownGoalsCount > 0
-        ? [...rawDetails, { type_id: SPORTMONKS_OWN_GOAL_TYPE_ID, data: { value: ownGoalsCount } }]
-        : rawDetails;
+    const missedPenaltiesCount = missedPenaltiesBySmId.get(smPlayerId) ?? 0;
+    const details = [
+      ...rawDetails,
+      ...(ownGoalsCount > 0
+        ? [{ type_id: SPORTMONKS_OWN_GOAL_TYPE_ID, data: { value: ownGoalsCount } }]
+        : []),
+      ...(missedPenaltiesCount > 0
+        ? [{ type_id: SPORTMONKS_PENALTY_MISSED_TYPE_ID, data: { value: missedPenaltiesCount } }]
+        : []),
+    ];
     const minDetail = details.find((d: any) => Number(d?.type_id) === 119);
 
     let isStarter = false;

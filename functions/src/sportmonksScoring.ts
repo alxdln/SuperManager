@@ -6,36 +6,58 @@ export type ScoringPlayerPosition = 'GK' | 'DEF' | 'MID' | 'FWD';
  */
 export const SPORTMONKS_OWN_GOAL_TYPE_ID = 999015;
 
+/**
+ * ID sintetic intern pentru penalty ratat extras din `match.events` (type_id === 17 MISSED_PENALTY).
+ */
+export const SPORTMONKS_PENALTY_MISSED_TYPE_ID = 999017;
+
+/**
+ * ID sintetic intern pentru pase greșite calculate din totalPase (80) - paseReușite (116).
+ * Sportmonks v3 folosește type_id 114 pentru PENALTIES_COMMITTED (-15p).
+ */
+export const SPORTMONKS_PASS_ERROR_TYPE_ID = 999114;
+
+/**
+ * ID sintetic intern pentru centrări greșite calculate din totalCentrări (98) - centrăriReușite (99).
+ */
+export const SPORTMONKS_CROSS_ERROR_TYPE_ID = 999098;
+
 export const SCORING_RULES = {
   PASS_FORWARD: 1,
   KEY_PASS: 5,
   LONG_PASS: 3,
   ASSIST: 25,
   CROSS_SUCCESSFUL: 3,
+  CROSS_ERROR: -2,
   SHOT_ON_TARGET: 10,
   GOAL: 50,
+  PENALTY_GOAL: 40,
   OWN_GOAL: -25,
   DRIBBLE_SUCCESS: 5,
   DISPOSSESSED: -3,
   PASS_ERROR: -1,
   SHOT_MISSED: -3,
   BIG_CHANCE_MISSED: -25,
-  PENALTY_WON: 25,
+  OFFSIDE: -3,
+  PENALTY_WON: 15,
   PENALTY_MISSED: -30,
+  PENALTY_SAVE: 50,
   TACKLE: 3,
-  CLEARANCE: 3,
-  SHOT_BLOCKED: 3,
+  LAST_MAN_TACKLE: 10,
+  CLEARANCE: 1,
+  SHOT_BLOCKED: 1,
   DUEL_WON: 3,
   DUEL_LOST: -3,
   INTERCEPTION: 3,
   AERIAL_WON: 3,
-  AERIAL_LOST: -1,
+  AERIAL_LOST: -3,
   GOAL_LINE_CLEARANCE: 25,
   DRIBBLED_PAST: -3,
+  ERROR_LEAD_TO_SHOT: -10,
   ERROR_LEAD_TO_GOAL: -25,
   FOUL_COMMITTED: -3,
   FOUL_DRAWN: 1,
-  PENALTY_CONCEDED: -25,
+  PENALTY_CONCEDED: -15,
   YELLOW_CARD: -15,
   RED_CARD: -50,
   SAVE: 5,
@@ -47,56 +69,62 @@ export const SCORING_RULES = {
   CLEAN_SHEET_DEF: 15,
   MATCH_WON: 15,
   MATCH_LOST: -15,
-  MATCH_DRAW: 5,
+  MATCH_DRAW: 0,
   STARTER: 5,
   SUBSTITUTE_IN: 1,
   SUBSTITUTE_OUT: -1,
   POINTS_PER_10_MIN: 1,
   TEAM_GOAL_SCORED: 5,
   TEAM_GOAL_CONCEDED: -5,
+  GK_GOAL_CONCEDED: -10,
 };
 
 export const SPORTMONKS_ACTION_POINTS: Record<number, number> = {
   52: 50,
+  111: 40,
   79: 25,
   86: 10,
   41: -3,
   581: -25,
+  51: -3,
   117: 5,
   99: 3,
+  [SPORTMONKS_CROSS_ERROR_TYPE_ID]: -2,
   109: 5,
   123: 3,
   27264: 3,
-  85: 25,
+  115: 15,
   91: -30,
+  [SPORTMONKS_PENALTY_MISSED_TYPE_ID]: -30,
   116: 1,
   27269: 2,
-  114: -1,
+  [SPORTMONKS_PASS_ERROR_TYPE_ID]: -1,
   94: -3,
   100: 3,
   66: 3,
-  101: 3,
+  101: 1,
   27267: 3,
   78: 3,
-  583: 3,
+  583: 10,
   106: 3,
   107: 3,
   1491: -3,
-  27266: -1,
+  27266: -3,
   110: -3,
-  97: 3,
+  97: 1,
   56: -3,
   96: 1,
   84: -15,
   83: -50,
-  82: -25,
+  114: -15,
   57: 5,
   104: 10,
-  113: 25,
+  113: 50,
   103: 3,
   76: 5,
   584: 3,
   582: 25,
+  48997: -10,
   571: -25,
   [SPORTMONKS_OWN_GOAL_TYPE_ID]: -25,
 };
@@ -104,12 +132,16 @@ export const SPORTMONKS_ACTION_POINTS: Record<number, number> = {
 const SPECIAL_HANDLED_SPORTMONKS_TYPES = new Set<number>([
   119,
   117172,
+  52,
+  111,
   80,
+  98,
   57,
   104,
   116,
   27269,
-  114,
+  SPORTMONKS_PASS_ERROR_TYPE_ID,
+  SPORTMONKS_CROSS_ERROR_TYPE_ID,
   27267,
   78,
   100,
@@ -125,7 +157,10 @@ const SPECIAL_HANDLED_SPORTMONKS_TYPES = new Set<number>([
   113,
   126,
   83,
+  85,
   84,
+  91,
+  SPORTMONKS_PENALTY_MISSED_TYPE_ID,
   SPORTMONKS_OWN_GOAL_TYPE_ID,
 ]);
 
@@ -153,9 +188,13 @@ const EXCLUDED_GRANULAR_TYPE_IDS = new Set<number>([
   62,
   126,
   52,
+  111,
   79,
   83,
+  85,
   84,
+  91,
+  SPORTMONKS_PENALTY_MISSED_TYPE_ID,
   SPORTMONKS_OWN_GOAL_TYPE_ID,
 ]);
 
@@ -185,7 +224,7 @@ function extractDeduplicatedGranularActionCounts(
   setCount(104, count104, SCORING_RULES.SAVE_IN_BOX);
   setCount(57, count57, SCORING_RULES.SAVE);
 
-  // 2. Pase reușite & în treimea adversă (116, 27269) + pase greșite (114 / 80-116)
+  // 2. Pase reușite & în treimea adversă (116, 27269) + pase greșite (totalPasses 80 - accurate 116)
   const raw116 = rawCounts.get(116) ?? 0;
   const count27269 = rawCounts.get(27269) ?? 0;
   const eff116 = count27269 > 0 ? Math.max(0, raw116 - count27269) : raw116;
@@ -193,10 +232,15 @@ function extractDeduplicatedGranularActionCounts(
   setCount(27269, count27269, SPORTMONKS_ACTION_POINTS[27269] ?? 2);
 
   const totalPasses80 = rawCounts.get(80) ?? 0;
-  const err114 = rawCounts.has(114)
-    ? Math.max(0, rawCounts.get(114) ?? 0)
-    : Math.max(0, totalPasses80 - raw116);
-  setCount(114, err114, SPORTMONKS_ACTION_POINTS[114] ?? -1);
+  const errPasses = Math.max(0, totalPasses80 - raw116);
+  setCount(SPORTMONKS_PASS_ERROR_TYPE_ID, errPasses, SCORING_RULES.PASS_ERROR);
+
+  // 2b. Centrări reușite (99) & centrări greșite (totalCrosses 98 - accurateCrosses 99)
+  const count99 = rawCounts.get(99) ?? 0;
+  const totalCrosses98 = rawCounts.get(98) ?? 0;
+  const errCrosses = Math.max(0, totalCrosses98 - count99);
+  setCount(99, count99, SCORING_RULES.CROSS_SUCCESSFUL);
+  setCount(SPORTMONKS_CROSS_ERROR_TYPE_ID, errCrosses, SCORING_RULES.CROSS_ERROR);
 
   // 3. Deduplicare aliasuri Sportmonks v3 (78 ignorat dacă există 27267; 66 dacă există 100; 27264 dacă există 123)
   if (rawCounts.has(27267)) {
@@ -220,7 +264,7 @@ function extractDeduplicatedGranularActionCounts(
   // 4. ID-uri unice explicite gestionate special în motorul de scor
   setCount(97, rawCounts.get(97) ?? 0, SCORING_RULES.SHOT_BLOCKED);
   setCount(56, rawCounts.get(56) ?? 0, SCORING_RULES.FOUL_COMMITTED);
-  setCount(113, rawCounts.get(113) ?? 0, SPORTMONKS_ACTION_POINTS[113] ?? 25);
+  setCount(113, rawCounts.get(113) ?? 0, SCORING_RULES.PENALTY_SAVE);
 
   // 5. Restul acțiunilor individuale unice
   for (const [typeId, count] of rawCounts.entries()) {
@@ -304,13 +348,25 @@ export function calculateLivePointsFromSportmonksServer(
 
   let points = 0;
 
-  // 1. Parade portar (57 = total parade, 104 = parade din careu): fara dubla contorizare
+  // 1. Goluri din actiune (52 - 111) + Goluri din penalty (111)
+  const goals52 = counts.get(52) ?? 0;
+  const penGoals111 = counts.get(111) ?? 0;
+  const openPlayGoals = Math.max(0, goals52 - penGoals111);
+  points += openPlayGoals * SCORING_RULES.GOAL + penGoals111 * SCORING_RULES.PENALTY_GOAL;
+
+  // 1b. Penalty ratat (-30p): primar din events (999017), fallback 91 doar daca 999017 lipseste
+  const penMissed = counts.has(SPORTMONKS_PENALTY_MISSED_TYPE_ID)
+    ? (counts.get(SPORTMONKS_PENALTY_MISSED_TYPE_ID) ?? 0)
+    : (counts.get(91) ?? 0);
+  points += penMissed * SCORING_RULES.PENALTY_MISSED;
+
+  // 2. Parade portar (57 = total parade, 104 = parade din careu): fara dubla contorizare
   const saves57 = counts.get(57) ?? 0;
   const savesInsideBox104 = counts.get(104) ?? 0;
   const savesOutsideBox = Math.max(0, saves57 - savesInsideBox104);
   points += savesOutsideBox * SCORING_RULES.SAVE + savesInsideBox104 * SCORING_RULES.SAVE_IN_BOX;
 
-  // 2. Pase (116 = pase precise, 27269 = pase in treimea adversa +2p total per pasa)
+  // 3. Pase (116 = pase precise, 27269 = pase in treimea adversa +2p total per pasa)
   const accurate116 = counts.get(116) ?? 0;
   const finalThird27269 = counts.get(27269) ?? 0;
   if (accurate116 > 0) {
@@ -320,15 +376,21 @@ export function calculateLivePointsFromSportmonksServer(
     points += finalThird27269 * 2;
   }
 
-  // Pase gresite: explicit 114, sau fallback totalPasses(80) - accuratePasses(116)
+  // Pase gresite: totalPasses(80) - accuratePasses(116)
+  // Nota: type_id 114 in Sportmonks v3 este PENALTIES_COMMITTED (-15p), tratat in sectiunea 6.
   const totalPasses80 = counts.get(80) ?? 0;
-  if (counts.has(114)) {
-    points += (counts.get(114) ?? 0) * (SPORTMONKS_ACTION_POINTS[114] ?? -1);
-  } else if (totalPasses80 > 0 && totalPasses80 > accurate116) {
-    points += (totalPasses80 - accurate116) * (SPORTMONKS_ACTION_POINTS[114] ?? -1);
+  if (totalPasses80 > 0 && totalPasses80 > accurate116) {
+    points += (totalPasses80 - accurate116) * SCORING_RULES.PASS_ERROR;
   }
 
-  // 3. Deduplicare aliasuri Sportmonks v3
+  // Centrari gresite: totalCrosses(98) - accurateCrosses(99)
+  const accurateCrosses99 = counts.get(99) ?? 0;
+  const totalCrosses98 = counts.get(98) ?? 0;
+  if (totalCrosses98 > 0 && totalCrosses98 > accurateCrosses99) {
+    points += (totalCrosses98 - accurateCrosses99) * SCORING_RULES.CROSS_ERROR;
+  }
+
+  // 4. Deduplicare aliasuri Sportmonks v3
   // Deposedari: prefera 27267 (Tackles Won), fallback 78 doar daca 27267 lipseste
   const tackles = counts.has(27267) ? (counts.get(27267) ?? 0) : (counts.get(78) ?? 0);
   points += tackles * SCORING_RULES.TACKLE;
@@ -347,11 +409,11 @@ export function calculateLivePointsFromSportmonksServer(
   // Faulturi comise: exclusiv 56 (89 eliminat)
   points += (counts.get(56) ?? 0) * SCORING_RULES.FOUL_COMMITTED;
 
-  // Penalty aparat: exclusiv 113 (126 eliminat)
-  points += (counts.get(113) ?? 0) * 25;
+  // Penalty aparat: exclusiv 113 (126 eliminat) -> +50p
+  points += (counts.get(113) ?? 0) * SCORING_RULES.PENALTY_SAVE;
 
-  // 4. Cartonas galben / rosu: rosu = -50p, fara cumulare cu galben
-  const redCardCount = counts.get(83) ?? 0;
+  // 5. Cartonas galben / rosu: rosu (83 sau al 2-lea galben 85) = -50p, fara cumulare cu galben 84
+  const redCardCount = (counts.get(83) ?? 0) + (counts.get(85) ?? 0);
   const yellowCardCount = counts.get(84) ?? 0;
   if (redCardCount > 0) {
     points += SCORING_RULES.RED_CARD * redCardCount;
@@ -431,8 +493,10 @@ export function calculateContextualPointsServer(params: {
   const teamScoredCount = params.teamGoalsScoredOnPitch ?? (minutesPlayed > 0 ? teamGoalsFor : 0);
   const teamConcededCount = params.teamGoalsConcededOnPitch ?? (minutesPlayed > 0 ? teamGoalsAgainst : 0);
 
+  const perConcededGoalPts =
+    position === 'GK' ? SCORING_RULES.GK_GOAL_CONCEDED : SCORING_RULES.TEAM_GOAL_CONCEDED;
   const teamScoredPoints = teamScoredCount * SCORING_RULES.TEAM_GOAL_SCORED;
-  const teamConcededPoints = teamConcededCount * SCORING_RULES.TEAM_GOAL_CONCEDED;
+  const teamConcededPoints = teamConcededCount * perConcededGoalPts;
 
   if (teamScoredPoints > 0) totalContextualPoints += teamScoredPoints;
   if (teamConcededPoints < 0) totalContextualPoints += teamConcededPoints;

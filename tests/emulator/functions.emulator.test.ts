@@ -2742,7 +2742,7 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal('pointsTotal' in (afterM1.data() || {}), false);
       assert.equal('pointsMatchday' in (afterM1.data() || {}), false);
 
-      // Etapa 5, Meci 2 (p_gw_two joaca 90 min, titular, 0-0 -> 5+9+5 = 19p) -> matchdayPoints = 39 + 19 = 58
+      // Etapa 5, Meci 2 (p_gw_two joaca 90 min, titular, 0-0 -> 5+9+0 = 14p) -> matchdayPoints = 39 + 14 = 53
       await finalizeFn({
         fixtureId: `fix_gw5_m2_${Date.now()}`,
         gameweek: 5,
@@ -2763,11 +2763,11 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       });
 
       const afterM2 = await getDoc(doc(clientDb, 'league_members', `${lgId}_${crUid}`));
-      assert.equal(afterM2.data()?.matchdayPoints, 58);
-      assert.equal(afterM2.data()?.totalPoints, 58);
+      assert.equal(afterM2.data()?.matchdayPoints, 53);
+      assert.equal(afterM2.data()?.totalPoints, 53);
       assert.equal(afterM2.data()?.matchdayGameweek, 5);
 
-      // Etapa 6, Meci 3 (p_fabry, 0-0, 90 min, titular -> 5+9+5 = 19p) -> matchdayPoints RESETAT la 19, totalPoints = 58 + 19 = 77
+      // Etapa 6, Meci 3 (p_fabry, 0-0, 90 min, titular -> 5+9+0 = 14p) -> matchdayPoints RESETAT la 14, totalPoints = 53 + 14 = 67
       await finalizeFn({
         fixtureId: `fix_gw6_m3_${Date.now()}`,
         gameweek: 6,
@@ -2788,9 +2788,9 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       });
 
       const afterM3 = await getDoc(doc(clientDb, 'league_members', `${lgId}_${crUid}`));
-      assert.equal(afterM3.data()?.matchdayPoints, 19);
+      assert.equal(afterM3.data()?.matchdayPoints, 14);
       assert.equal(afterM3.data()?.matchdayGameweek, 6);
-      assert.equal(afterM3.data()?.totalPoints, 77);
+      assert.equal(afterM3.data()?.totalPoints, 67);
       assert.equal(directRes.data.member.userId, credJoinDirect.user.uid);
     });
 
@@ -3910,7 +3910,7 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       const liveAfterSell = await getDoc(doc(clientDb, 'squads', uid));
       assert.equal(liveAfterSell.data()?.startingSlots?.lcm, null);
 
-      // Meci 2 din etapa 16 -> trebuie sa ii acorde totusi punctele lui pSecondId (0-0 = 19p)
+      // Meci 2 din etapa 16 -> trebuie sa ii acorde totusi punctele lui pSecondId (0-0 = 14p)
       await finalizeFn({
         fixtureId: `fix_gw16_m2_${Date.now()}`,
         gameweek: 16,
@@ -3924,8 +3924,8 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       });
 
       const memDoc = await getDoc(doc(clientDb, 'league_members', `${lgId}_${uid}`));
-      // 19p (Y1) + 19p (Y2 din snapshot!) = 38p
-      assert.equal(memDoc.data()?.matchdayPoints, 38);
+      // 14p (Y1) + 14p (Y2 din snapshot!) = 28p
+      assert.equal(memDoc.data()?.matchdayPoints, 28);
     });
 
     it('SCENARII 12 & 14-18: idempotenta ensureLineupSnapshot, job programat, syncSeasonLockFromOverview & finalizare runda trecuta', async () => {
@@ -6297,10 +6297,10 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(finalizedDoc.data()?.status, 'FINALIZED');
       assert.equal(finalizedDoc.data()?.finalizedBy, 'system_auto_finalize');
 
-      // Capitanul are 1x = 50 (gol) + 5 (titular) + 9 (90') + 5 (egal 1-1) + 5 (1 gol echipa) - 5 (1 gol primit) = 69p
-      const expectedCap1x = 69;
-      // Fundasul cu autogol: -25 (autogol) + 5 (titular) + 9 (90') + 5 (egal 1-1) + 5 (1 gol echipa) - 5 (1 gol primit) = -6p
-      const expectedOgPts = -6;
+      // Capitanul are 1x = 50 (gol) + 5 (titular) + 9 (90') + 0 (egal 1-1) + 5 (1 gol echipa) - 5 (1 gol primit) = 64p
+      const expectedCap1x = 64;
+      // Fundasul cu autogol: -25 (autogol) + 5 (titular) + 9 (90') + 0 (egal 1-1) + 5 (1 gol echipa) - 5 (1 gol primit) = -11p
+      const expectedOgPts = -11;
 
       const capDoc = await adminDb.collection('all_players').doc(captainPlayerId).get();
       const ogDoc = await adminDb.collection('all_players').doc(ownGoalPlayerId).get();
@@ -6315,7 +6315,7 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
         .get();
       assert.equal(gwCapScore.data()?.points, expectedCap1x);
 
-      // In clasament / league_members: capitanul e x2 -> 69 * 2 + (-6) = 132p
+      // In clasament / league_members: capitanul e x2 -> 64 * 2 + (-11) = 117p
       const expectedManagerTotal = expectedCap1x * 2 + expectedOgPts;
       const memberDoc = await adminDb.collection('league_members').doc(`${lgId}_${mgrUid}`).get();
       assert.equal(memberDoc.data()?.matchdayPoints, expectedManagerTotal);

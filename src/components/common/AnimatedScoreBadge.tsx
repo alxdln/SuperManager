@@ -2,17 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 
 /**
  * Returnează clasa CSS Tailwind corespunzătoare pragurilor de puncte SuperManager:
- * - sub 25p: portocaliu închis (text-orange-600)
- * - sub 50p: galben (text-yellow-400)
- * - sub 100p: verde normal (text-green-500)
- * - peste 100p: verde mai deschis, spre neon (text-[#39ff14] cu glow)
+ * - sub 0p: portocaliu închis (text-orange-600)
+ * - sub 25p: galben (text-yellow-400)
+ * - sub 100p: alb (text-white)
+ * - sub 150p: verde normal (text-green-500)
+ * - peste 150p: verde neon (text-[#39ff14] cu glow)
  */
 export function getPointsTierColor(points: number): string {
-  if (points < 25) {
+  if (points < 0) {
     return 'text-orange-600 font-extrabold';
-  } else if (points < 50) {
+  } else if (points < 25) {
     return 'text-yellow-400 font-extrabold';
   } else if (points < 100) {
+    return 'text-white font-extrabold';
+  } else if (points < 150) {
     return 'text-green-500 font-extrabold';
   } else {
     return 'text-[#39ff14] drop-shadow-[0_0_8px_rgba(57,255,20,0.65)] font-black';

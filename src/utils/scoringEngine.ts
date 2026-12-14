@@ -7,43 +7,49 @@ import { Player, PlayerPosition, MatchLiveEvent } from '../types/football';
 export const SCORING_RULES = {
   // Pase & Atac
   PASS_FORWARD: 1,             // pasa (doar pasele in terenul advers se vor calcula) +1p
-  KEY_PASS: 5,                 // pasa cheie (key pass) +5p
+  KEY_PASS: 5,                 // pasa cheie +5p
   LONG_PASS: 3,                // pasa lunga +3p
   ASSIST: 25,                  // pasa de gol +25p
   CROSS_SUCCESSFUL: 3,         // centrare reusita +3p
+  CROSS_ERROR: -2,             // centrare gresita -2p
   SHOT_ON_TARGET: 10,          // sut pe poarta +10p
-  GOAL: 50,                    // gol +50p
+  GOAL: 50,                    // gol din actiune +50p
+  PENALTY_GOAL: 40,            // gol din penalty +40p
   OWN_GOAL: -25,               // autogol -25p
   DRIBBLE_SUCCESS: 5,          // dribling reusit +5p
   DISPOSSESSED: -3,            // deposedat -3p
   PASS_ERROR: -1,              // pasa gresita -1p
   SHOT_MISSED: -3,             // sut ratat -3p
   BIG_CHANCE_MISSED: -25,      // ocazie mare ratata -25p
-  PENALTY_WON: 25,             // penalty obtinut +25p
+  OFFSIDE: -3,                 // surprins in ofsaid -3p
+  PENALTY_WON: 15,             // penalty obtinut +15p
   PENALTY_MISSED: -30,         // penalty ratat -30p
 
   // Dueluri & Apărare
   TACKLE: 3,                   // deposedare +3p
-  CLEARANCE: 3,                // respingere +3p
-  SHOT_BLOCKED: 3,             // sut blocat +3p
+  LAST_MAN_TACKLE: 10,         // deposedare ultim aparator +10p
+  CLEARANCE: 1,                // degajare +1p
+  SHOT_BLOCKED: 1,             // sut advers blocat +1p
   DUEL_WON: 3,                 // duel castigat +3p
   DUEL_LOST: -3,               // duel pierdut -3p
   INTERCEPTION: 3,             // interceptie +3p
   AERIAL_WON: 3,               // duel aerian castigat +3p
-  AERIAL_LOST: -1,             // duel aerian pierdut -1p
+  AERIAL_LOST: -3,             // duel aerian pierdut -3p
   GOAL_LINE_CLEARANCE: 25,     // respingere de pe linia portii +25p
   DRIBBLED_PAST: -3,           // driblat (dribbled past) -3p
+  ERROR_LEAD_TO_SHOT: -10,     // greseala care duce la sut -10p
   ERROR_LEAD_TO_GOAL: -25,     // greseala la gol -25p
 
   // Disciplină & Faulturi
   FOUL_COMMITTED: -3,          // fault -3p
   FOUL_DRAWN: 1,               // fault obtinut +1p
-  PENALTY_CONCEDED: -25,       // penalty comis -25p
+  PENALTY_CONCEDED: -15,       // penalty comis -15p
   YELLOW_CARD: -15,            // cartonas galben -15p
   RED_CARD: -50,               // cartonas rosu -50p
 
   // Portar
-  SAVE: 5,                     // parada +5p
+  PENALTY_SAVE: 50,            // penalty aparat +50p
+  SAVE: 5,                     // parada sut din afara careului +5p
   SAVE_IN_BOX: 10,             // parada sut din careu +10p
   PUNCH: 3,                    // minge boxata +3p
   KEEPER_SWEEPER: 5,           // iesire din poarta +5p
@@ -54,13 +60,14 @@ export const SCORING_RULES = {
   // Meci & Prezență
   MATCH_WON: 15,               // meci castigat +15p
   MATCH_LOST: -15,             // meci pierdut -15p
-  MATCH_DRAW: 5,               // meci egal +5p
+  MATCH_DRAW: 0,               // meci egal 0p
   STARTER: 5,                  // titular +5p
   SUBSTITUTE_IN: 1,            // intrat de pe banca +1p
   SUBSTITUTE_OUT: -1,          // schimbat / a parasit terenul -1p
   POINTS_PER_10_MIN: 1,        // minute jucate +(1p pentru fiecare 10 min jucate)
   TEAM_GOAL_SCORED: 5,         // gol marcat de echipa +5p (in timp real cand e pe teren)
   TEAM_GOAL_CONCEDED: -5,      // gol primit de echipa -5p (in timp real cand e pe teren)
+  GK_GOAL_CONCEDED: -10,       // gol primit de portar -10p (inlocuieste -5p pentru GK)
 };
 
 /**
@@ -79,10 +86,14 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
       return SCORING_RULES.ASSIST;
     case 'cross_successful':
       return SCORING_RULES.CROSS_SUCCESSFUL;
+    case 'cross_error':
+      return SCORING_RULES.CROSS_ERROR;
     case 'shot_on_target':
       return SCORING_RULES.SHOT_ON_TARGET;
     case 'goal':
       return SCORING_RULES.GOAL;
+    case 'penalty_goal':
+      return SCORING_RULES.PENALTY_GOAL;
     case 'own_goal':
       return SCORING_RULES.OWN_GOAL;
     case 'dribble_success':
@@ -91,6 +102,8 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
       return SCORING_RULES.PASS_ERROR;
     case 'dispossessed':
       return SCORING_RULES.DISPOSSESSED;
+    case 'offside':
+      return SCORING_RULES.OFFSIDE;
     case 'shot_missed':
       return SCORING_RULES.SHOT_MISSED;
     case 'big_chance_missed':
@@ -103,6 +116,8 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
     // Dueluri & Apărare
     case 'tackle':
       return SCORING_RULES.TACKLE;
+    case 'last_man_tackle':
+      return SCORING_RULES.LAST_MAN_TACKLE;
     case 'clearance':
       return SCORING_RULES.CLEARANCE;
     case 'shot_blocked':
@@ -122,6 +137,8 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
       return SCORING_RULES.GOAL_LINE_CLEARANCE;
     case 'dribbled_past':
       return SCORING_RULES.DRIBBLED_PAST;
+    case 'error_lead_to_shot':
+      return SCORING_RULES.ERROR_LEAD_TO_SHOT;
     case 'error_lead_to_goal':
       return SCORING_RULES.ERROR_LEAD_TO_GOAL;
 
@@ -138,6 +155,8 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
       return SCORING_RULES.RED_CARD;
 
     // Portar
+    case 'penalty_save':
+      return SCORING_RULES.PENALTY_SAVE;
     case 'save':
       return SCORING_RULES.SAVE;
     case 'save_in_box':
@@ -172,7 +191,7 @@ export function calculateEventPoints(type: MatchLiveEvent['type'], position?: Pl
     case 'team_goal_scored':
       return SCORING_RULES.TEAM_GOAL_SCORED;
     case 'team_goal_conceded':
-      return SCORING_RULES.TEAM_GOAL_CONCEDED;
+      return position === 'GK' ? SCORING_RULES.GK_GOAL_CONCEDED : SCORING_RULES.TEAM_GOAL_CONCEDED;
 
     default:
       return 0;
@@ -194,17 +213,20 @@ export const LIVE_SCORING_CATEGORIES: ScoringRuleCategory[] = [
     icon: '⚽',
     rules: [
       { label: 'Gol marcat', points: '+50p', type: 'pos' },
-      { label: 'Pasă de gol (assist)', points: '+25p', type: 'pos' },
-      { label: 'Penalty obținut', points: '+25p', type: 'pos' },
+      { label: 'Gol din penalty', points: '+40p', type: 'pos' },
+      { label: 'Pasă de gol', points: '+25p', type: 'pos' },
+      { label: 'Penalty obținut', points: '+15p', type: 'pos' },
       { label: 'Șut pe poartă', points: '+10p', type: 'pos' },
-      { label: 'Pasă cheie (key pass)', points: '+5p', type: 'pos' },
+      { label: 'Pasă cheie', points: '+5p', type: 'pos' },
       { label: 'Dribling reușit', points: '+5p', type: 'pos' },
       { label: 'Pasă lungă', points: '+3p', type: 'pos' },
       { label: 'Centrare reușită', points: '+3p', type: 'pos' },
       { label: 'Pasă în teren advers', points: '+1p', type: 'pos' },
       { label: 'Pasă greșită', points: '-1p', type: 'neg' },
+      { label: 'Centrare greșită', points: '-2p', type: 'neg' },
       { label: 'Șut ratat', points: '-3p', type: 'neg' },
       { label: 'Deposedat de minge', points: '-3p', type: 'neg' },
+      { label: 'Surprins în ofsaid', points: '-3p', type: 'neg' },
       { label: 'Ocazie mare ratată', points: '-25p', type: 'neg' },
       { label: 'Penalty ratat', points: '-30p', type: 'neg' },
     ],
@@ -214,15 +236,17 @@ export const LIVE_SCORING_CATEGORIES: ScoringRuleCategory[] = [
     icon: '🛡️',
     rules: [
       { label: 'Respingere pe linia porții', points: '+25p', type: 'pos' },
+      { label: 'Deposedare ultim apărător', points: '+10p', type: 'pos' },
       { label: 'Deposedare reușită', points: '+3p', type: 'pos' },
-      { label: 'Respingere (clearance)', points: '+3p', type: 'pos' },
       { label: 'Intercepție', points: '+3p', type: 'pos' },
       { label: 'Duel câștigat', points: '+3p', type: 'pos' },
       { label: 'Duel aerian câștigat', points: '+3p', type: 'pos' },
-      { label: 'Șut blocat', points: '+3p', type: 'pos' },
+      { label: 'Degajare', points: '+1p', type: 'pos' },
+      { label: 'Șut advers blocat', points: '+1p', type: 'pos' },
       { label: 'Duel pierdut', points: '-3p', type: 'neg' },
-      { label: 'Duel aerian pierdut', points: '-1p', type: 'neg' },
+      { label: 'Duel aerian pierdut', points: '-3p', type: 'neg' },
       { label: 'Driblat de adversar', points: '-3p', type: 'neg' },
+      { label: 'Greșeală care duce la șut', points: '-10p', type: 'neg' },
       { label: 'Greșeală la gol', points: '-25p', type: 'neg' },
       { label: 'Autogol', points: '-25p', type: 'neg' },
     ],
@@ -233,7 +257,7 @@ export const LIVE_SCORING_CATEGORIES: ScoringRuleCategory[] = [
     rules: [
       { label: 'Fault obținut', points: '+1p', type: 'pos' },
       { label: 'Fault comis', points: '-3p', type: 'neg' },
-      { label: 'Penalty comis', points: '-25p', type: 'neg' },
+      { label: 'Penalty comis', points: '-15p', type: 'neg' },
       { label: 'Cartonaș galben', points: '-15p', type: 'neg' },
       { label: 'Cartonaș roșu', points: '-50p', type: 'neg' },
     ],
@@ -242,12 +266,14 @@ export const LIVE_SCORING_CATEGORIES: ScoringRuleCategory[] = [
     category: 'Portar',
     icon: '🧤',
     rules: [
+      { label: 'Penalty apărat', points: '+50p', type: 'pos' },
       { label: 'Poartă intactă (Clean Sheet POR)', points: '+30p', type: 'pos' },
       { label: 'Paradă șut din careu', points: '+10p', type: 'pos' },
-      { label: 'Paradă', points: '+5p', type: 'pos' },
+      { label: 'Paradă șut din afara careului', points: '+5p', type: 'pos' },
       { label: 'Ieșire din poartă', points: '+5p', type: 'pos' },
       { label: 'Minge înaltă prinsă', points: '+3p', type: 'pos' },
       { label: 'Minge boxată', points: '+3p', type: 'pos' },
+      { label: 'Gol primit', points: '-10p', type: 'neg' },
     ],
   },
   {
@@ -257,7 +283,6 @@ export const LIVE_SCORING_CATEGORIES: ScoringRuleCategory[] = [
       { label: 'Gol marcat de echipă', points: '+5p', type: 'pos' },
       { label: 'Meci câștigat', points: '+15p', type: 'pos' },
       { label: 'Poartă intactă (Clean Sheet FUN)', points: '+15p', type: 'pos' },
-      { label: 'Meci terminat la egalitate', points: '+5p', type: 'pos' },
       { label: 'Titular în meci', points: '+5p', type: 'pos' },
       { label: 'Intrat de pe bancă', points: '+1p', type: 'pos' },
       { label: 'Schimbat / A părăsit terenul', points: '-1p', type: 'neg' },
@@ -309,50 +334,70 @@ export function calculatePlayerRating(player: Player): number {
 export const SPORTMONKS_OWN_GOAL_TYPE_ID = 999015;
 
 /**
+ * ID sintetic intern pentru penalty ratat extras din `match.events` (type_id === 17 MISSED_PENALTY).
+ */
+export const SPORTMONKS_PENALTY_MISSED_TYPE_ID = 999017;
+
+/**
+ * ID sintetic intern pentru pase greșite calculate din totalPase (80) - paseReușite (116).
+ * Sportmonks v3 folosește type_id 114 pentru PENALTIES_COMMITTED (-15p).
+ */
+export const SPORTMONKS_PASS_ERROR_TYPE_ID = 999114;
+
+/**
+ * ID sintetic intern pentru centrări greșite calculate din totalCentrări (98) - centrăriReușite (99).
+ */
+export const SPORTMONKS_CROSS_ERROR_TYPE_ID = 999098;
+
+/**
  * Maparea type_id Sportmonks -> Punctajele definite în sistemul Kickbase SuperManager
  * Verificat direct pe schema oficială Sportmonks Football v3
  */
 export const SPORTMONKS_ACTION_POINTS: Record<number, number> = {
   // Goluri & Atac
   52: 50,      // Goal (+50p)
+  111: 40,     // Penalties Scored / Gol din penalty (+40p)
   79: 25,      // Assist (+25p)
   86: 10,      // Shots On Target (+10p)
   41: -3,      // Shots Off Target (-3p)
   581: -25,    // Big Chance Missed (-25p)
+  51: -3,      // Offsides (-3p)
   117: 5,      // Key Passes (+5p)
   99: 3,       // Accurate Crosses (+3p)
+  [SPORTMONKS_CROSS_ERROR_TYPE_ID]: -2, // Centrare greșită (-2p, calculat din 98 - 99)
   109: 5,      // Successful Dribbles (+5p)
   123: 3,      // Long Balls Won (+3p)
   27264: 3,    // Successful Long Passes (+3p, fallback dacă 123 lipsește)
-  85: 25,      // Penalty won (+25p)
-  91: -30,     // Penalty missed (-30p)
+  115: 15,     // Penalties Won (+15p)
+  91: -30,     // Penalty missed (-30p fallback)
+  [SPORTMONKS_PENALTY_MISSED_TYPE_ID]: -30, // Penalty ratat (-30p, din events: 17)
 
   // Pase & Posesie
   116: 1,      // Accurate Passes (+1p)
   27269: 2,    // Passes In Final Third (+2p total; +1p suplimentar peste 116 când 116 este prezent)
-  114: -1,     // Inaccurate Passes / Pasă greșită (-1p)
+  [SPORTMONKS_PASS_ERROR_TYPE_ID]: -1, // Pasă greșită (-1p, calculat din 80 - 116)
   94: -3,      // Dispossessed / Minge Pierdută (-3p)
 
   // Dueluri & Apărare
   100: 3,      // Interceptions (+3p)
   66: 3,       // Successful Interceptions (+3p, fallback dacă 100 lipsește)
-  101: 3,      // Clearances (+3p)
+  101: 1,      // Clearances / Degajare (+1p)
   27267: 3,    // Tackles Won (+3p)
   78: 3,       // Tackles (+3p, fallback dacă 27267 lipsește)
-  583: 3,      // Last Man Tackle (+3p)
+  583: 10,     // Last Man Tackle / Deposedare ultim apărător (+10p)
   106: 3,      // Duels Won (+3p)
   107: 3,      // Aerials Won (+3p)
   1491: -3,    // Duels Lost (-3p)
-  27266: -1,   // Aerials Lost (-1p)
+  27266: -3,   // Aerials Lost (-3p)
   110: -3,     // Dribbled Past (-3p)
-  97: 3,       // Blocked Shots defensiv (+3p)
+  97: 1,       // Blocked Shots defensiv / Șut advers blocat (+1p)
 
   // Disciplină & Faulturi
   56: -3,      // Fouls Committed (-3p)
   96: 1,       // Fouls Drawn (+1p)
   84: -15,     // Yellowcards (-15p)
   83: -50,     // Redcards (-50p)
-  82: -25,     // Penalty Conceded (-25p)
+  114: -15,    // Penalties Conceded (-15p)
 
   // Portari
   57: 5,       // Saves total (+5p pentru cele din afara careului)
@@ -360,68 +405,78 @@ export const SPORTMONKS_ACTION_POINTS: Record<number, number> = {
   103: 3,      // Punches / Minge boxată (+3p)
   76: 5,       // Goalkeeper Comes Out / Ieșire din poartă (+5p)
   584: 3,      // Good High Claim / Minge înaltă prinsă (+3p)
-  113: 25,     // Penalties Saved (+25p)
+  113: 50,     // Penalties Saved (+50p)
 
   // Acțiuni speciale & autogol
   582: 25,     // Clearance Offline / Respingere de pe linia porții (+25p)
+  48997: -10,  // Error Lead To Shot / Greșeală care duce la șut (-10p)
   571: -25,    // Error Lead To Goal / Greșeală ce a dus la gol (-25p)
   [SPORTMONKS_OWN_GOAL_TYPE_ID]: -25, // Autogol (-25p)
 };
 
 export const SPORTMONKS_ACTION_LABELS: Record<number, { label: string; icon: string }> = {
-  52: { label: 'Gol Marcat', icon: '⚽' },
-  79: { label: 'Pasă de Gol (Assist)', icon: '🎯' },
+  52: { label: 'Gol marcat', icon: '⚽' },
+  111: { label: 'Gol din penalty', icon: '⚽' },
+  79: { label: 'Pasă de gol', icon: '🎯' },
   86: { label: 'Șut pe Poartă', icon: '🔥' },
   41: { label: 'Șut Ratat / pe Lângă', icon: '💨' },
   581: { label: 'Ocazie Mare Ratată', icon: '😱' },
-  117: { label: 'Pasă Cheie (Key Pass)', icon: '✨' },
+  51: { label: 'Surprins în ofsaid', icon: '🚩' },
+  117: { label: 'Pasă cheie', icon: '✨' },
   99: { label: 'Centrare Reușită', icon: '💫' },
+  [SPORTMONKS_CROSS_ERROR_TYPE_ID]: { label: 'Centrare greșită', icon: '' },
   109: { label: 'Dribling Reușit', icon: '🕺' },
   123: { label: 'Pasă Lungă Câștigată', icon: '📡' },
   27264: { label: 'Pasă Lungă Reușită', icon: '📡' },
   27269: { label: 'Pasă în Treimea Adversă', icon: '↗️' },
-  85: { label: 'Penalty Obținut', icon: '🌟' },
-  91: { label: 'Penalty Ratat', icon: '🤦' },
+  115: { label: 'Penalty obținut', icon: '🌟' },
+  91: { label: 'Penalty ratat', icon: '🤦' },
+  [SPORTMONKS_PENALTY_MISSED_TYPE_ID]: { label: 'Penalty ratat', icon: '🤦' },
   116: { label: 'Pasă Reușită', icon: '↗️' },
-  114: { label: 'Pasă Greșită', icon: '' },
+  [SPORTMONKS_PASS_ERROR_TYPE_ID]: { label: 'Pasă greșită', icon: '' },
   94: { label: 'Deposedat / Minge Pierdută', icon: '⚠️' },
   100: { label: 'Intercepție', icon: '🧱' },
   66: { label: 'Intercepție Reușită', icon: '🧱' },
-  101: { label: 'Respingere / Degajare', icon: '🥊' },
+  101: { label: 'Degajare', icon: '🥊' },
   582: { label: 'Respingere de pe Linia Porții', icon: '🏰' },
-  27267: { label: 'Deposedare Reușită (Tackle)', icon: '🛡️' },
-  78: { label: 'Deposedare', icon: '🛡️' },
-  583: { label: 'Deposedare ca Ultim Apărător', icon: '🛡️' },
+  27267: { label: 'Deposedare reușită', icon: '🛡️' },
+  78: { label: 'Deposedare reușită', icon: '🛡️' },
+  583: { label: 'Deposedare ultim apărător', icon: '🛡️' },
   106: { label: 'Duel Câștigat', icon: '💪' },
   107: { label: 'Duel Aerian Câștigat', icon: '🦘' },
   1491: { label: 'Duel Pierdut', icon: '📉' },
   27266: { label: 'Duel Aerian Pierdut', icon: '⬇️' },
-  97: { label: 'Șut Blocat', icon: '🛑' },
+  97: { label: 'Șut advers blocat', icon: '🛑' },
   110: { label: 'Driblat de Adversar', icon: '🔄' },
   104: { label: 'Paradă din Careu Portar', icon: '🧱' },
+  48997: { label: 'Greșeală care duce la șut', icon: '⚠️' },
   571: { label: 'Greșeală ce a dus la Gol', icon: '💥' },
   56: { label: 'Fault Comis', icon: '🚷' },
   96: { label: 'Fault Obținut', icon: '🤕' },
   84: { label: 'Cartonaș Galben', icon: '🟨' },
   83: { label: 'Cartonaș Roșu', icon: '🟥' },
-  82: { label: 'Penalty Comis', icon: '⛔' },
-  57: { label: 'Paradă Portar', icon: '🧤' },
+  114: { label: 'Penalty comis', icon: '⛔' },
+  57: { label: 'Paradă șut din afara careului', icon: '🧤' },
   103: { label: 'Minge Boxată (Portar)', icon: '👊' },
-  76: { label: 'Ieșire din Poartă (Sweeper)', icon: '🏃' },
+  76: { label: 'Ieșire din poartă', icon: '🏃' },
   584: { label: 'Minge Înaltă Prinsă', icon: '👐' },
-  113: { label: 'Penalty Apărat', icon: '🧤' },
+  113: { label: 'Penalty apărat', icon: '🧤' },
   [SPORTMONKS_OWN_GOAL_TYPE_ID]: { label: 'Autogol', icon: '🥅' },
 };
 
 const SPECIAL_HANDLED_SPORTMONKS_TYPES = new Set<number>([
   119,
   117172,
+  52,
+  111,
   80,
+  98,
   57,
   104,
   116,
   27269,
-  114,
+  SPORTMONKS_PASS_ERROR_TYPE_ID,
+  SPORTMONKS_CROSS_ERROR_TYPE_ID,
   27267,
   78,
   100,
@@ -437,7 +492,10 @@ const SPECIAL_HANDLED_SPORTMONKS_TYPES = new Set<number>([
   113,
   126,
   83,
+  85,
   84,
+  91,
+  SPORTMONKS_PENALTY_MISSED_TYPE_ID,
   SPORTMONKS_OWN_GOAL_TYPE_ID,
 ]);
 
@@ -465,13 +523,25 @@ export function calculateLivePointsFromSportmonks(
 
   let points = 0;
 
-  // 1. Parade portar (57 = total parade, 104 = parade din careu): fără dublă contorizare
+  // 1. Goluri din acțiune (52 - 111) + Goluri din penalty (111)
+  const goals52 = counts.get(52) ?? 0;
+  const penGoals111 = counts.get(111) ?? 0;
+  const openPlayGoals = Math.max(0, goals52 - penGoals111);
+  points += openPlayGoals * SCORING_RULES.GOAL + penGoals111 * SCORING_RULES.PENALTY_GOAL;
+
+  // 1b. Penalty ratat (-30p): primar din events (999017), fallback 91 doar dacă 999017 lipsește
+  const penMissed = counts.has(SPORTMONKS_PENALTY_MISSED_TYPE_ID)
+    ? (counts.get(SPORTMONKS_PENALTY_MISSED_TYPE_ID) ?? 0)
+    : (counts.get(91) ?? 0);
+  points += penMissed * SCORING_RULES.PENALTY_MISSED;
+
+  // 2. Parade portar (57 = total parade, 104 = parade din careu): fără dublă contorizare
   const saves57 = counts.get(57) ?? 0;
   const savesInsideBox104 = counts.get(104) ?? 0;
   const savesOutsideBox = Math.max(0, saves57 - savesInsideBox104);
   points += savesOutsideBox * SCORING_RULES.SAVE + savesInsideBox104 * SCORING_RULES.SAVE_IN_BOX;
 
-  // 2. Pase (116 = pase precise, 27269 = pase în treimea adversă +2p total per pasă)
+  // 3. Pase (116 = pase precise, 27269 = pase în treimea adversă +2p total per pasă)
   const accurate116 = counts.get(116) ?? 0;
   const finalThird27269 = counts.get(27269) ?? 0;
   if (accurate116 > 0) {
@@ -481,15 +551,21 @@ export function calculateLivePointsFromSportmonks(
     points += finalThird27269 * 2;
   }
 
-  // Pase greșite: explicit 114, sau fallback totalPasses(80) - accuratePasses(116)
+  // Pase greșite: totalPasses(80) - accuratePasses(116)
+  // Notă: type_id 114 în Sportmonks v3 este PENALTIES_COMMITTED (-15p), tratat în secțiunea 6.
   const totalPasses80 = counts.get(80) ?? 0;
-  if (counts.has(114)) {
-    points += (counts.get(114) ?? 0) * (SPORTMONKS_ACTION_POINTS[114] ?? -1);
-  } else if (totalPasses80 > 0 && totalPasses80 > accurate116) {
-    points += (totalPasses80 - accurate116) * (SPORTMONKS_ACTION_POINTS[114] ?? -1);
+  if (totalPasses80 > 0 && totalPasses80 > accurate116) {
+    points += (totalPasses80 - accurate116) * SCORING_RULES.PASS_ERROR;
   }
 
-  // 3. Deduplicare aliasuri Sportmonks v3
+  // Centrări greșite: totalCrosses(98) - accurateCrosses(99)
+  const accurateCrosses99 = counts.get(99) ?? 0;
+  const totalCrosses98 = counts.get(98) ?? 0;
+  if (totalCrosses98 > 0 && totalCrosses98 > accurateCrosses99) {
+    points += (totalCrosses98 - accurateCrosses99) * SCORING_RULES.CROSS_ERROR;
+  }
+
+  // 4. Deduplicare aliasuri Sportmonks v3
   const tackles = counts.has(27267) ? (counts.get(27267) ?? 0) : (counts.get(78) ?? 0);
   points += tackles * SCORING_RULES.TACKLE;
 
@@ -501,10 +577,10 @@ export function calculateLivePointsFromSportmonks(
 
   points += (counts.get(97) ?? 0) * SCORING_RULES.SHOT_BLOCKED;
   points += (counts.get(56) ?? 0) * SCORING_RULES.FOUL_COMMITTED;
-  points += (counts.get(113) ?? 0) * 25;
+  points += (counts.get(113) ?? 0) * SCORING_RULES.PENALTY_SAVE;
 
-  // 4. Disciplină: roșu = -50p (fără cumulare cu galben)
-  const redCardCount = counts.get(83) ?? 0;
+  // 5. Disciplină: roșu (83 sau al 2-lea galben 85) = -50p (fără cumulare cu galben 84)
+  const redCardCount = (counts.get(83) ?? 0) + (counts.get(85) ?? 0);
   const yellowCardCount = counts.get(84) ?? 0;
   if (redCardCount > 0) {
     points += SCORING_RULES.RED_CARD * redCardCount;
@@ -604,8 +680,10 @@ export function calculateContextualPoints(params: ContextualMatchParams): {
   const teamScoredCount = params.teamGoalsScoredOnPitch ?? (minutesPlayed > 0 ? teamGoalsFor : 0);
   const teamConcededCount = params.teamGoalsConcededOnPitch ?? (minutesPlayed > 0 ? teamGoalsAgainst : 0);
 
+  const perConcededGoalPts =
+    position === 'GK' ? SCORING_RULES.GK_GOAL_CONCEDED : SCORING_RULES.TEAM_GOAL_CONCEDED;
   const teamScoredPoints = teamScoredCount * SCORING_RULES.TEAM_GOAL_SCORED;
-  const teamConcededPoints = teamConcededCount * SCORING_RULES.TEAM_GOAL_CONCEDED;
+  const teamConcededPoints = teamConcededCount * perConcededGoalPts;
 
   if (teamScoredPoints > 0) {
     totalContextualPoints += teamScoredPoints;
@@ -613,7 +691,11 @@ export function calculateContextualPoints(params: ContextualMatchParams): {
   }
   if (teamConcededPoints < 0) {
     totalContextualPoints += teamConcededPoints;
-    breakdown.push(`Gol primit de echipă: ${teamConcededCount} × (${SCORING_RULES.TEAM_GOAL_CONCEDED}p)`);
+    breakdown.push(
+      position === 'GK'
+        ? `Gol primit: ${teamConcededCount} × (${SCORING_RULES.GK_GOAL_CONCEDED}p)`
+        : `Gol primit de echipă: ${teamConcededCount} × (${SCORING_RULES.TEAM_GOAL_CONCEDED}p)`
+    );
   }
 
   // 3, 4 & 5: Bonusurile finale de meci (se acordă EXCLUSIV după fluierul final / meci terminat FT)
@@ -641,14 +723,16 @@ export function calculateContextualPoints(params: ContextualMatchParams): {
       totalContextualPoints += cleanSheetPoints;
     }
 
-    // 5. Rezultat meci (Victorie: +15p | Egal: +5p | Înfrângere: -15p) dacă a jucat
+    // 5. Rezultat meci (Victorie: +15p | Egal: 0p | Înfrângere: -15p) dacă a jucat
     if (minutesPlayed > 0) {
       if (teamGoalsFor > teamGoalsAgainst) {
         matchResultBonus = SCORING_RULES.MATCH_WON; // +15p
         breakdown.push(`Victorie Echipă (+${matchResultBonus}p)`);
       } else if (teamGoalsFor === teamGoalsAgainst) {
-        matchResultBonus = SCORING_RULES.MATCH_DRAW; // +5p
-        breakdown.push(`Egal Echipă (+${matchResultBonus}p)`);
+        matchResultBonus = SCORING_RULES.MATCH_DRAW; // 0p
+        if (matchResultBonus !== 0) {
+          breakdown.push(`Egal Echipă (+${matchResultBonus}p)`);
+        }
       } else {
         matchResultBonus = SCORING_RULES.MATCH_LOST; // -15p
         breakdown.push(`Înfrângere Echipă (${matchResultBonus}p)`);

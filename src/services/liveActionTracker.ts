@@ -155,7 +155,7 @@ class LiveActionMinuteTrackerService {
         ? Number(concededGoals[idx].minute)
         : (concededGoals[0]?.minute ? Number(concededGoals[0].minute) : Math.round(effectiveStartMin + (effectiveEndMin - effectiveStartMin) * 0.7));
       calculatedMinute = Math.max(effectiveStartMin, Math.min(effectiveEndMin, calculatedMinute));
-    } else if (typeId === 82) {
+    } else if (typeId === 114) {
       // Penalty comis: legat de penalty-ul acordat adversarilor când fotbalistul era pe teren
       const penEv = realEventsFromApi.find((e: any) => {
         const code = (e.type?.code || e.type_code || e.type?.name || '').toLowerCase();
@@ -164,7 +164,7 @@ class LiveActionMinuteTrackerService {
       });
       calculatedMinute = penEv?.minute ? Number(penEv.minute) : Math.round(effectiveStartMin + (effectiveEndMin - effectiveStartMin) * 0.6);
       calculatedMinute = Math.max(effectiveStartMin, Math.min(effectiveEndMin, calculatedMinute));
-    } else if (typeId === 85) {
+    } else if (typeId === 115) {
       // Penalty obținut: legat de penalty-ul acordat echipei proprii când fotbalistul era pe teren
       const penEv = realEventsFromApi.find((e: any) => {
         const code = (e.type?.code || e.type_code || e.type?.name || '').toLowerCase();

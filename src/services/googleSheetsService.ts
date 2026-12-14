@@ -88,8 +88,8 @@ export const OFFICIAL_SCORING_ROWS: ScoringRow[] = [
   {
     category: 'Pase & Atac',
     eventName: 'Penalty obținut',
-    points: '+25p',
-    sportmonksTypeId: '85',
+    points: '+15p',
+    sportmonksTypeId: '115',
     description: 'Jucătorul faultat în suprafața de pedeapsă',
   },
   {
@@ -260,8 +260,8 @@ export const OFFICIAL_SCORING_ROWS: ScoringRow[] = [
   {
     category: 'Disciplină & Faulturi',
     eventName: 'Penalty comis',
-    points: '-25p',
-    sportmonksTypeId: '82',
+    points: '-15p',
+    sportmonksTypeId: '114',
     description: 'Fault sau henț în propriul careu care duce la acordarea de penalty',
   },
   {
