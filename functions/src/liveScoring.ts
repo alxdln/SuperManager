@@ -5,6 +5,7 @@ import * as logger from 'firebase-functions/logger';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { ensureLineupSnapshot, positiveInt } from './lineup.js';
 import { getOwnedSquadIds, ownedPlayersCollection } from './ownership.js';
+import { awardGameweekRewardsIfComplete } from './rewards.js';
 import {
   SPORTMONKS_OWN_GOAL_TYPE_ID,
   SPORTMONKS_PENALTY_MISSED_TYPE_ID,
@@ -2516,6 +2517,12 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
         ...(scoreCorrected ? { scoreCorrected } : {}),
       });
 
+      try {
+        await awardGameweekRewardsIfComplete({ gameweek, firestore: db });
+      } catch (rewErr) {
+        logger.warn('Eroare non-fatală la verificarea reward-urilor de final de etapă:', rewErr);
+      }
+
       return {
         success: true,
         alreadyFinalized: false,
@@ -2636,6 +2643,7 @@ export async function runAutoFinalizeEligibleMatches(options?: {
   }
 
   const overviewRound = positiveInt(overview.currentRound);
+  const gameweeksToCheckRewards = new Set<number>();
   let detectedCount = 0;
   let finalizedCount = 0;
   let alreadyFinalizedCount = 0;
@@ -2745,6 +2753,9 @@ export async function runAutoFinalizeEligibleMatches(options?: {
           playersCount: res.playersCount,
         });
       }
+      if (res.gameweek > 0) {
+        gameweeksToCheckRewards.add(res.gameweek);
+      }
     } catch (err: any) {
       const nextRetry = autoRetryCount + 1;
       await statsRef.set(
@@ -2761,6 +2772,20 @@ export async function runAutoFinalizeEligibleMatches(options?: {
         fixtureId: fixtureKey,
         retryCount: nextRetry,
         error: err?.message || String(err),
+      });
+    }
+  }
+
+  if (overviewRound) {
+    gameweeksToCheckRewards.add(overviewRound);
+  }
+  for (const gw of gameweeksToCheckRewards) {
+    try {
+      await awardGameweekRewardsIfComplete({ gameweek: gw, firestore });
+    } catch (rewErr) {
+      logger.warn('auto-finalize: eroare non-fatală la acordarea reward-urilor etapei:', {
+        gameweek: gw,
+        error: rewErr instanceof Error ? rewErr.message : String(rewErr),
       });
     }
   }

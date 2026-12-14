@@ -22,8 +22,8 @@ import {
   TransfermarktSyncReport,
   DynamicMarketValuationReport,
 } from '../types/football';
-import { DemoCompletedMatchData } from '../components/live/DemoMatchSaveModal';
-import { StoredUserAccount, LeagueJoinRequest } from '../lib/firebase';
+import type { DemoCompletedMatchData } from '../components/live/DemoMatchSaveModal';
+import type { StoredUserAccount, LeagueJoinRequest, UserRewardItem } from '../lib/firebase';
 
 export interface FantasyContextType {
   // User & Auth
@@ -215,6 +215,13 @@ export interface FantasyContextType {
   }>;
   finalizeMatchNow: (fixtureId: string | number) => Promise<{ success: boolean; alreadyFinalized?: boolean; message: string }>;
   simulateFinishedMatchFT: (fixtureId?: string, homeScore?: number, awayScore?: number) => void;
+
+  // Rewards (One-shot: startup + post-transfer)
+  pendingRewards: UserRewardItem[];
+  checkStartupDailyRewards: () => Promise<UserRewardItem[]>;
+  refreshPendingRewardsOneShot: () => Promise<UserRewardItem[]>;
+  markRewardClaimedLocally: (rewardId: string, newBudget?: number) => void;
+  dismissPendingRewardsPopup: () => void;
 }
 
 export const STORAGE_KEY = 'supermanager_fantasy_state_v2';

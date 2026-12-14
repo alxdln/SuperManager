@@ -54,6 +54,20 @@ async function seed() {
     await setDoc(doc(db, 'league_requests', 'r1'), { leagueId: 'lg1', userId: 'bob', status: 'pending' });
     await setDoc(doc(db, 'league_news', 'n1'), { leagueId: 'lg1', title: 'Stire' });
     await setDoc(doc(db, 'transfer_market', 't1'), { sellerId: 'alice', playerId: 'p1' });
+    await setDoc(doc(db, 'user_rewards', 'rw_alice'), {
+      id: 'rw_alice',
+      userId: 'alice',
+      type: 'daily_streak',
+      amount: 1000,
+      status: 'pending',
+    });
+    await setDoc(doc(db, 'user_rewards', 'rw_bob'), {
+      id: 'rw_bob',
+      userId: 'bob',
+      type: 'daily_streak',
+      amount: 1000,
+      status: 'pending',
+    });
     await setDoc(doc(db, 'market_bids', 't1_bob'), {
       id: 't1_bob',
       itemId: 't1',
@@ -372,6 +386,34 @@ describe('Reguli Firestore (conform specificatiei)', () => {
     });
     test('NEGATIV: nu scrie adminul', async () => {
       await assertFails(setDoc(doc(admin(), 'transactions', 'nou'), { userId: 'alice', amount: 1 }));
+    });
+  });
+
+  describe('user_rewards', () => {
+    test('POZITIV: proprietarul isi citeste propriul reward', async () => {
+      await assertSucceeds(getDoc(doc(alice(), 'user_rewards', 'rw_alice')));
+    });
+    test('POZITIV: adminul citeste reward-ul altcuiva', async () => {
+      await assertSucceeds(getDoc(doc(admin(), 'user_rewards', 'rw_bob')));
+    });
+    test('NEGATIV: alt user nu poate citi reward-ul altcuiva', async () => {
+      await assertFails(getDoc(doc(alice(), 'user_rewards', 'rw_bob')));
+    });
+    test('NEGATIV: neautentificat nu citeste', async () => {
+      await assertFails(getDoc(doc(anon(), 'user_rewards', 'rw_alice')));
+    });
+    test('NEGATIV: utilizatorul nu poate crea, actualiza sau sterge direct', async () => {
+      await assertFails(
+        setDoc(doc(alice(), 'user_rewards', 'rw_hack'), { userId: 'alice', amount: 999999, status: 'pending' })
+      );
+      await assertFails(updateDoc(doc(alice(), 'user_rewards', 'rw_alice'), { status: 'claimed' }));
+      await assertFails(deleteDoc(doc(alice(), 'user_rewards', 'rw_alice')));
+    });
+    test('NEGATIV: nici adminul nu poate scrie direct din client', async () => {
+      await assertFails(
+        setDoc(doc(admin(), 'user_rewards', 'rw_admin'), { userId: 'alice', amount: 1000, status: 'pending' })
+      );
+      await assertFails(updateDoc(doc(admin(), 'user_rewards', 'rw_alice'), { amount: 500000 }));
     });
   });
 

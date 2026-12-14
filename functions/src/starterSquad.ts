@@ -477,6 +477,7 @@ export async function generateStarterSquadForLeagueInTx(
     MID: [],
     FWD: [],
   };
+  const marketValueById = new Map<string, number>();
   const leagueListingsToDelete: FirebaseFirestore.DocumentReference[] = [];
   let squadValue = 0;
 
@@ -528,6 +529,7 @@ export async function generateStarterSquadForLeagueInTx(
 
     const mv = Math.max(0, Math.round(Number(pData.marketValue ?? fallbackPlayer.marketValue) || 0));
     squadValue += mv;
+    marketValueById.set(fallbackPlayer.id, mv);
     const pos = normalizePosition(pData.position ?? fallbackPlayer.position);
     byPosition[pos].push({
       id: fallbackPlayer.id,
@@ -582,7 +584,16 @@ export async function generateStarterSquadForLeagueInTx(
     });
 
     for (const pId of selectedIds) {
-      setOwnerInTx(tx, firestore, leagueId, pId, uid, source, nowIso);
+      setOwnerInTx(
+        tx,
+        firestore,
+        leagueId,
+        pId,
+        uid,
+        source,
+        nowIso,
+        marketValueById.get(pId)
+      );
     }
 
     for (const listingRef of leagueListingsToDelete) {

@@ -5,3 +5,4 @@ export * from './leaguesService';
 export * from './playersService';
 export * from './marketService';
 export * from './liveMatchService';
+export * from './rewardsService';

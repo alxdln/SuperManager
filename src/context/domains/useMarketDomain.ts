@@ -43,6 +43,7 @@ interface UseMarketDomainProps {
   addNotification: (notif: { title: string; message: string; type: 'transfer' | 'live_event' | 'reward' | 'injury' | 'auction' }) => void;
   addNewsArticle: (art: any) => void;
   reloadMasterDataFromFirestore?: () => Promise<void>;
+  onCheckPendingRewards?: () => Promise<any>;
 }
 
 function getListingTimestampMs(item: UnifiedMarketItem): number {
@@ -82,6 +83,7 @@ export function useMarketDomain({
   addNotification,
   addNewsArticle,
   reloadMasterDataFromFirestore,
+  onCheckPendingRewards,
 }: UseMarketDomainProps) {
   const [rawMarketItems, setRawMarketItems] = useState<UnifiedMarketItem[]>([]);
   const [mySecretBids, setMySecretBids] = useState<SecretMarketBidDoc[]>([]);
@@ -286,6 +288,8 @@ export function useMarketDomain({
           type: 'transfer',
         });
 
+        void onCheckPendingRewards?.().catch(() => {});
+
         return {
           success: true,
           clauseTriggered: true,
@@ -445,6 +449,8 @@ export function useMarketDomain({
         type: 'transfer',
       });
 
+      void onCheckPendingRewards?.().catch(() => {});
+
       return {
         success: true,
         message: `Ai acceptat oferta de ${formatCurrency(res.saleAmount)}! Transferul lui ${player.name} a fost finalizat.`,
@@ -572,6 +578,8 @@ export function useMarketDomain({
         message: `L-ai vândut pe ${player.name}. Ai încasat ${formatCurrency(paidAmount)} în buget!`,
         type: 'transfer',
       });
+
+      void onCheckPendingRewards?.().catch(() => {});
 
       return { success: true, message: `Vânzare reușită! Ai primit ${formatFullCurrency(paidAmount)}.` };
     } catch (err: any) {

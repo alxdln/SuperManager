@@ -144,6 +144,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // User rewards: citire doar proprietarul reward-ului sau admin; scriere doar prin Cloud Functions
+    match /user_rewards/{rewardId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (resource != null && resource.data.get('userId', '') == request.auth.uid)
+      );
+      allow write: if false;
+    }
+
     // League join requests: citire doar solicitantul, proprietarul ligii sau admin; scriere doar prin Cloud Functions
     match /league_requests/{requestId} {
       allow read: if isSignedIn() && (

@@ -85,5 +85,11 @@ export {
   scheduledLiveScoresSync,
 } from './liveScoring.js';
 
+export {
+  checkDailyLoginReward,
+  getPendingUserRewards,
+  claimUserReward,
+} from './rewards.js';
+
 
 

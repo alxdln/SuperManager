@@ -6894,6 +6894,375 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       );
     });
   });
+
+  describe('Sistem Rewards (Daily Streak, Final de Etapă, Milestone Transferuri, Profit Vânzare)', () => {
+    it('Daily Login Streak (Europe/Bucharest): 1k->10k cap, reset la zi sarita, idempotent la apel dublu & claim atomic', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const rewardsMod: any = await import(new URL('../../functions/lib/rewards.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+      const { runCheckDailyLoginReward } = rewardsMod;
+
+      const emailRw = `rw_daily_${Date.now()}@supermanager.ro`;
+      const cred = await createUserWithEmailAndPassword(clientAuth, emailRw, 'Parola123!');
+      const rwUid = cred.user.uid;
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+      await initUserFn({ name: 'Daily Mgr', teamName: 'Daily FC' });
+
+      // Simulam 10 zile consecutive + ziua 11 + pauza (ziua 13) in ora Romaniei (12:00 UTC = 14:00/15:00 RO)
+      const day0Ms = Date.UTC(2026, 4, 1, 12, 0, 0);
+      const DAY_MS = 24 * 60 * 60 * 1000;
+
+      // Ziua 1 -> 1.000€
+      const d1 = await runCheckDailyLoginReward(rwUid, { nowMs: day0Ms, firestore: adminDb });
+      assert.equal(d1.dailyStreakCount, 1);
+      assert.equal(d1.pendingRewards.length, 1);
+      assert.equal(d1.pendingRewards[0].amount, 1000);
+
+      // Dublu apel in aceeasi zi -> fara duplicat
+      const d1Again = await runCheckDailyLoginReward(rwUid, {
+        nowMs: day0Ms + 2 * 60 * 60 * 1000,
+        firestore: adminDb,
+      });
+      assert.equal(d1Again.dailyStreakCount, 1);
+      assert.equal(d1Again.pendingRewards.length, 1);
+
+      // Ziua 2 -> 2.000€ ... Ziua 10 -> 10.000€
+      for (let day = 2; day <= 10; day++) {
+        const res = await runCheckDailyLoginReward(rwUid, {
+          nowMs: day0Ms + (day - 1) * DAY_MS,
+          firestore: adminDb,
+        });
+        assert.equal(res.dailyStreakCount, day);
+        const latest = res.pendingRewards[res.pendingRewards.length - 1];
+        assert.equal(latest.amount, day * 1000);
+      }
+
+      // Ziua 11 -> tot 10.000€ (plafon 10k)
+      const d11 = await runCheckDailyLoginReward(rwUid, {
+        nowMs: day0Ms + 10 * DAY_MS,
+        firestore: adminDb,
+      });
+      assert.equal(d11.dailyStreakCount, 11);
+      assert.equal(d11.pendingRewards[d11.pendingRewards.length - 1].amount, 10_000);
+
+      // Ziua 12 sarita -> Ziua 13 reset la Ziua 1 (1.000€)
+      const d13 = await runCheckDailyLoginReward(rwUid, {
+        nowMs: day0Ms + 12 * DAY_MS,
+        firestore: adminDb,
+      });
+      assert.equal(d13.dailyStreakCount, 1);
+      assert.equal(d13.pendingRewards[d13.pendingRewards.length - 1].amount, 1000);
+
+      // Verificam claimUserReward atomic prin callable HTTP + idempotenta + getPendingUserRewards
+      const getPendingFn = httpsCallable<any, any>(clientFunctions, 'getPendingUserRewards');
+      const claimFn = httpsCallable<any, any>(clientFunctions, 'claimUserReward');
+
+      const pendingRes = await getPendingFn({});
+      assert.equal(pendingRes.data.pendingRewards.length, 12);
+
+      const userBefore = (await adminDb.collection('users').doc(rwUid).get()).data();
+      const budgetBefore = Number(userBefore?.budget ?? 5_000_000);
+      const rewardToClaim = d11.pendingRewards[d11.pendingRewards.length - 1]; // 10.000€
+
+      const c1 = await claimFn({ rewardId: rewardToClaim.id });
+      assert.equal(c1.data.alreadyClaimed, false);
+      assert.equal(c1.data.amount, 10_000);
+      assert.equal(c1.data.newBudget, budgetBefore + 10_000);
+
+      // A doua revendicare pe acelasi rewardId -> idempotenta, nu mai da banii
+      const c2 = await claimFn({ rewardId: rewardToClaim.id });
+      assert.equal(c2.data.alreadyClaimed, true);
+      assert.equal(c2.data.amount, 0);
+      assert.equal(c2.data.newBudget, budgetBefore + 10_000);
+
+      // Alt utilizator nu poate revendica reward-ul lui rwUid
+      const emailIntruder = `rw_intruder_${Date.now()}@supermanager.ro`;
+      await createUserWithEmailAndPassword(clientAuth, emailIntruder, 'Parola123!');
+      await initUserFn({ name: 'Intruder', teamName: 'Intruder FC' });
+      const otherReward = d13.pendingRewards[d13.pendingRewards.length - 1];
+      await assert.rejects(
+        () => claimFn({ rewardId: otherReward.id }),
+        (err: any) => err?.code === 'functions/permission-denied'
+      );
+    });
+
+    it('Final de etapa: gw_winner (+100k) si gw_mvp (+25k doar daca e titular in liga, 1x global SuperLiga)', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const rewardsMod: any = await import(new URL('../../functions/lib/rewards.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+      const { awardGameweekRewardsIfComplete } = rewardsMod;
+
+      const gw = 39;
+      const tag = `gwrew_${Date.now()}`;
+      const lg1 = `${tag}_lg1`;
+      const lg2 = `${tag}_lg2`;
+      const uWin1 = `${tag}_u1`;
+      const uMvp2 = `${tag}_u2`;
+      const uWinLg2 = `${tag}_u3`;
+      const mvpPlayerId = `${tag}_p_mvp`;
+      const otherPlayerId = `${tag}_p_other`;
+
+      await adminDb.collection('gameweek_rewards_awarded').doc(`gw_${gw}`).delete();
+      await adminDb.collection('live_matches').doc('superliga_overview').set({
+        currentRound: gw,
+        fixtures: [
+          { id: `${tag}_f1`, round: gw, isPostponed: false },
+          { id: `${tag}_f2`, round: gw, isPostponed: false },
+          { id: `${tag}_f_postp`, round: gw, isPostponed: true },
+        ],
+      });
+
+      // Doar 1 din 2 meciuri ne-amanate este FINALIZED -> NU acorda inca
+      await adminDb.collection('finalized_matches').doc(`${tag}_f1`).set({
+        fixtureId: `${tag}_f1`,
+        gameweek: gw,
+        status: 'FINALIZED',
+      });
+      await adminDb.collection('finalized_matches').doc(`${tag}_f2`).delete();
+
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(uWin1)
+        .set({ userId: uWin1, leagueId: lg1, gameweek: gw, pointsMatchday: 120, isOverdraftPenalized: false });
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(uMvp2)
+        .set({ userId: uMvp2, leagueId: lg1, gameweek: gw, pointsMatchday: 98, isOverdraftPenalized: false });
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(uWinLg2)
+        .set({ userId: uWinLg2, leagueId: lg2, gameweek: gw, pointsMatchday: 75, isOverdraftPenalized: false });
+
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('player_scores')
+        .doc(mvpPlayerId)
+        .set({ playerId: mvpPlayerId, playerName: 'Alin Fică', points: 94 });
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('player_scores')
+        .doc(otherPlayerId)
+        .set({ playerId: otherPlayerId, playerName: 'Alt Jucator', points: 42 });
+
+      await adminDb
+        .collection('gameweek_lineups')
+        .doc(`gw_${gw}`)
+        .collection('lineups')
+        .doc(uWin1)
+        .set({ userId: uWin1, leagueId: lg1, startingSlots: { lcm: otherPlayerId } });
+      await adminDb
+        .collection('gameweek_lineups')
+        .doc(`gw_${gw}`)
+        .collection('lineups')
+        .doc(uMvp2)
+        .set({ userId: uMvp2, leagueId: lg1, startingSlots: { lcm: mvpPlayerId } });
+      await adminDb
+        .collection('gameweek_lineups')
+        .doc(`gw_${gw}`)
+        .collection('lineups')
+        .doc(uWinLg2)
+        .set({ userId: uWinLg2, leagueId: lg2, startingSlots: { lcm: otherPlayerId } });
+
+      const earlyCheck = await awardGameweekRewardsIfComplete({ gameweek: gw, firestore: adminDb });
+      assert.equal(earlyCheck.awarded, false);
+      assert.equal(earlyCheck.reason, 'round-incomplete');
+
+      // Finalizam si al 2-lea meci ne-amanat (al 3-lea e amanat si trebuie ignorat)
+      await adminDb.collection('finalized_matches').doc(`${tag}_f2`).set({
+        fixtureId: `${tag}_f2`,
+        gameweek: gw,
+        status: 'FINALIZED',
+      });
+
+      const doneCheck = await awardGameweekRewardsIfComplete({ gameweek: gw, firestore: adminDb });
+      assert.equal(doneCheck.awarded, true);
+      assert.equal(doneCheck.createdCount, 3);
+
+      // Verificam exact cele 3 reward-uri create
+      const win1Snap = await adminDb.collection('user_rewards').doc(`gw_winner_${lg1}_gw_${gw}_${uWin1}`).get();
+      assert.equal(win1Snap.exists, true);
+      assert.equal(win1Snap.data()?.amount, 100_000);
+      assert.equal(win1Snap.data()?.type, 'gw_winner');
+
+      const mvp2Snap = await adminDb.collection('user_rewards').doc(`gw_mvp_${lg1}_gw_${gw}_${uMvp2}`).get();
+      assert.equal(mvp2Snap.exists, true);
+      assert.equal(mvp2Snap.data()?.amount, 25_000);
+      assert.equal(mvp2Snap.data()?.type, 'gw_mvp');
+
+      const winLg2Snap = await adminDb.collection('user_rewards').doc(`gw_winner_${lg2}_gw_${gw}_${uWinLg2}`).get();
+      assert.equal(winLg2Snap.exists, true);
+      assert.equal(winLg2Snap.data()?.amount, 100_000);
+
+      // In Liga 2 nimeni nu il are pe Alin Fică titular -> NU se acorda gw_mvp
+      assert.equal(
+        (await adminDb.collection('user_rewards').doc(`gw_mvp_${lg2}_gw_${gw}_${uWinLg2}`).get()).exists,
+        false
+      );
+
+      // Apel dublu -> idempotent (alreadyAwarded)
+      const secondCall = await awardGameweekRewardsIfComplete({ gameweek: gw, firestore: adminDb });
+      assert.equal(secondCall.awarded, false);
+      assert.equal(secondCall.alreadyAwarded, true);
+    });
+
+    it('Milestone Transferuri (25 -> 100k) si Profit Vanzare (100/200/300/500/1000%, o singura data per prag)', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const tag = `rwmkt_${Date.now()}`;
+      const emailSeller = `${tag}@supermanager.ro`;
+      const cred = await createUserWithEmailAndPassword(clientAuth, emailSeller, 'Parola123!');
+      const sellerUid = cred.user.uid;
+
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+      const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
+      const sellInstantFn = httpsCallable<any, any>(clientFunctions, 'sellPlayerInstantToLeague');
+      const getPendingFn = httpsCallable<any, any>(clientFunctions, 'getPendingUserRewards');
+      const claimFn = httpsCallable<any, any>(clientFunctions, 'claimUserReward');
+
+      await initUserFn({ name: 'Trader Pro', teamName: 'Trader FC' });
+      const lgRes = await createLeagueFn({
+        name: `Liga Rewards ${tag}`,
+        startingBudget: 10_000_000,
+        maxSameClubPlayers: 5,
+      });
+      const lgId = lgRes.data.league.id;
+
+      // Pregatim lot de 13 jucatori (peste minimul de 11) + 24 transferuri anterioare
+      const pProfit1 = `${tag}_p_1100`;
+      const pProfit2 = `${tag}_p_300`;
+      await adminDb.collection('all_players').doc(pProfit1).set({
+        id: pProfit1,
+        name: 'Jucator Exploziv',
+        clubId: 'corvinul',
+        position: 'FWD',
+        marketValue: 1_200_000, // cumparat cu 100.000 -> +1100% profit!
+        isActive: true,
+      });
+      await adminDb.collection('all_players').doc(pProfit2).set({
+        id: pProfit2,
+        name: 'Jucator Dublu',
+        clubId: 'fcsb',
+        position: 'MID',
+        marketValue: 400_000, // cumparat cu 100.000 -> +300% profit
+        isActive: true,
+      });
+
+      const squadPlayers: Array<{ id: string; position: 'GK' | 'DEF' | 'MID' | 'FWD'; marketValue: number }> = [
+        { id: `${tag}_gk`, position: 'GK', marketValue: 500_000 },
+        { id: `${tag}_d1`, position: 'DEF', marketValue: 500_000 },
+        { id: `${tag}_d2`, position: 'DEF', marketValue: 500_000 },
+        { id: `${tag}_d3`, position: 'DEF', marketValue: 500_000 },
+        { id: `${tag}_d4`, position: 'DEF', marketValue: 500_000 },
+        { id: `${tag}_m1`, position: 'MID', marketValue: 500_000 },
+        { id: `${tag}_m2`, position: 'MID', marketValue: 500_000 },
+        { id: `${tag}_m3`, position: 'MID', marketValue: 500_000 },
+        { id: `${tag}_f1`, position: 'FWD', marketValue: 500_000 },
+        { id: `${tag}_f2`, position: 'FWD', marketValue: 500_000 },
+        { id: `${tag}_f3`, position: 'FWD', marketValue: 500_000 },
+      ];
+      for (const sp of squadPlayers) {
+        await adminDb.collection('all_players').doc(sp.id).set({
+          id: sp.id,
+          name: sp.id,
+          clubId: 'cfr',
+          position: sp.position,
+          marketValue: sp.marketValue,
+          isActive: true,
+        });
+      }
+
+      await seedManagerSquadWithOwnershipRest({
+        leagueId: lgId,
+        uid: sellerUid,
+        clearLeagueOwnershipFirst: true,
+        formation: '4-3-3',
+        startingSlots: {
+          gk: `${tag}_gk`,
+          lb: `${tag}_d1`,
+          lcb: `${tag}_d2`,
+          rcb: `${tag}_d3`,
+          rb: `${tag}_d4`,
+          lcm: `${tag}_m1`,
+          cm: `${tag}_m2`,
+          rcm: `${tag}_m3`,
+          lw: `${tag}_f1`,
+          st: `${tag}_f2`,
+          rw: `${tag}_f3`,
+        },
+        benchPlayerIds: [pProfit1, pProfit2],
+        captainPlayerId: `${tag}_f2`,
+      });
+
+      // Setam purchasePrice: 100.000 pe cei 2 jucatori de pe banca + completedTransfersCount: 24
+      await adminDb
+        .collection('leagues')
+        .doc(lgId)
+        .collection('owned_players')
+        .doc(pProfit1)
+        .set({ playerId: pProfit1, ownerId: sellerUid, purchasePrice: 100_000, source: 'market_clause' });
+      await adminDb
+        .collection('leagues')
+        .doc(lgId)
+        .collection('owned_players')
+        .doc(pProfit2)
+        .set({ playerId: pProfit2, ownerId: sellerUid, purchasePrice: 100_000, source: 'market_clause' });
+      await adminDb.collection('users').doc(sellerUid).set({ completedTransfersCount: 24 }, { merge: true });
+
+      // Vanzarea #1 (+1100% profit si transferul #25)
+      const sell1 = await sellInstantFn({ playerId: pProfit1 });
+      assert.equal(sell1.data.ok, true);
+
+      const pending1 = await getPendingFn({});
+      const rewardsList1: any[] = pending1.data.pendingRewards;
+      const byId = new Map(rewardsList1.map((r) => [r.id, r]));
+
+      assert.equal(byId.get(`milestone_transfers_${sellerUid}_25`)?.amount, 100_000);
+      assert.equal(byId.get(`milestone_profit_${sellerUid}_100`)?.amount, 50_000);
+      assert.equal(byId.get(`milestone_profit_${sellerUid}_200`)?.amount, 100_000);
+      assert.equal(byId.get(`milestone_profit_${sellerUid}_300`)?.amount, 150_000);
+      assert.equal(byId.get(`milestone_profit_${sellerUid}_500`)?.amount, 250_000);
+      assert.equal(byId.get(`milestone_profit_${sellerUid}_1000`)?.amount, 500_000);
+
+      // Revendicam pragurile 100% si 1000%
+      await claimFn({ rewardId: `milestone_profit_${sellerUid}_100` });
+      await claimFn({ rewardId: `milestone_profit_${sellerUid}_1000` });
+
+      // A doua vanzare profitabila (+300%) -> NU mai genereaza inca o data pragurile 100/200/300
+      const sell2 = await sellInstantFn({ playerId: pProfit2 });
+      assert.equal(sell2.data.ok, true);
+
+      const claimed100Snap = await adminDb
+        .collection('user_rewards')
+        .doc(`milestone_profit_${sellerUid}_100`)
+        .get();
+      assert.equal(claimed100Snap.data()?.status, 'claimed');
+
+      const allUserRewardsSnap = await adminDb
+        .collection('user_rewards')
+        .where('userId', '==', sellerUid)
+        .get();
+      const profitRewards = allUserRewardsSnap.docs.filter((d: any) => d.data().type === 'sale_profit');
+      assert.equal(profitRewards.length, 5);
+    });
+  });
 });
 
 

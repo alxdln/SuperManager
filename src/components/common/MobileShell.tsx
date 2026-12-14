@@ -1,8 +1,9 @@
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
 import { ClubDashboardView } from '../club/ClubDashboardView';
 import { GameAuthAndOnboardingFlow } from '../auth/GameAuthAndOnboardingFlow';
 import { NotificationsModal } from './NotificationsModal';
+import { RewardPopupModal } from './RewardPopupModal';
 import { BETA_FEATURES } from '../../config/betaFlags';
 import { formatCurrency } from '../../utils/scoringEngine';
 import { SplashScreen } from './SplashScreen';
@@ -66,7 +67,18 @@ const ModalLoadingFallback: React.FC = () => (
 );
 
 export const MobileShell: React.FC = () => {
-  const { user, isAuthenticated, isAuthLoading, unreadNotificationsCount, isLiveMatchWindow, isAdmin } = useFantasy();
+  const {
+    user,
+    isAuthenticated,
+    isAuthLoading,
+    unreadNotificationsCount,
+    isLiveMatchWindow,
+    isAdmin,
+    pendingRewards,
+    checkStartupDailyRewards,
+    markRewardClaimedLocally,
+    dismissPendingRewardsPopup,
+  } = useFantasy();
 
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -84,14 +96,40 @@ export const MobileShell: React.FC = () => {
   const [adminInitialTab, setAdminInitialTab] = useState<'addPlayer' | 'managePlayers' | 'leagueSettings' | 'databaseAndApis'>('databaseAndApis');
   const [isCreatorMode, setIsCreatorMode] = useState(false);
   const [onboardingInProgress, setOnboardingInProgress] = useState(false);
+  const checkedStartupRewardsUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated) {
       setOnboardingInProgress(false);
+      checkedStartupRewardsUidRef.current = null;
     } else if (!user.starterPackClaimed) {
       setOnboardingInProgress(true);
     }
   }, [isAuthenticated, user.starterPackClaimed]);
+
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !user.id ||
+      isAuthLoading ||
+      !user.starterPackClaimed ||
+      onboardingInProgress
+    ) {
+      return;
+    }
+    if (checkedStartupRewardsUidRef.current === user.id) return;
+    checkedStartupRewardsUidRef.current = user.id;
+    void checkStartupDailyRewards().catch((err) => {
+      console.warn('[MobileShell] Eroare verificare daily/pending rewards la pornire:', err);
+    });
+  }, [
+    isAuthenticated,
+    user.id,
+    isAuthLoading,
+    user.starterPackClaimed,
+    onboardingInProgress,
+    checkStartupDailyRewards,
+  ]);
 
   useEffect(() => {
     if (!showSplash || typeof window === 'undefined') return;
@@ -401,6 +439,15 @@ export const MobileShell: React.FC = () => {
               onClose={() => setShowAdminDashboard(false)}
             />
           </Suspense>
+        )}
+
+        {/* Reward Pop-up Modal (One-shot queue: Daily Streak, Final Etapă, Transfer Milestones, Profit) */}
+        {pendingRewards.length > 0 && (
+          <RewardPopupModal
+            rewards={pendingRewards}
+            onClaimed={(rewardId, res) => markRewardClaimedLocally(rewardId, res.newBudget)}
+            onDismiss={dismissPendingRewardsPopup}
+          />
         )}
       </div>
     </div>

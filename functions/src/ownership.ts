@@ -12,6 +12,7 @@ export interface OwnedPlayerRecord {
   ownerId: string;
   acquiredAt: string;
   source: OwnershipSource | string;
+  purchasePrice?: number;
 }
 
 export function ownedPlayersCollection(
@@ -106,6 +107,9 @@ export async function readOwnershipInTx(
         ownerId: String(data.ownerId || ''),
         acquiredAt: String(data.acquiredAt || ''),
         source: String(data.source || ''),
+        ...(typeof data.purchasePrice === 'number' && data.purchasePrice > 0
+          ? { purchasePrice: Math.round(data.purchasePrice) }
+          : {}),
       });
     }
   });
@@ -120,15 +124,20 @@ export function setOwnerInTx(
   playerId: string,
   ownerId: string,
   source: OwnershipSource | string,
-  nowIso = new Date().toISOString()
+  nowIso = new Date().toISOString(),
+  purchasePrice?: number
 ): void {
   const ref = ownedPlayersCollection(firestore, leagueId).doc(playerId);
-  tx.set(ref, {
+  const payload: Record<string, unknown> = {
     playerId,
     ownerId,
     acquiredAt: nowIso,
     source,
-  });
+  };
+  if (typeof purchasePrice === 'number' && Number.isFinite(purchasePrice) && purchasePrice > 0) {
+    payload.purchasePrice = Math.round(purchasePrice);
+  }
+  tx.set(ref, payload);
 }
 
 export function releaseInTx(

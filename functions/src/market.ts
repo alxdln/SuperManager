@@ -23,6 +23,7 @@ import {
   validateSellerCanRelease,
 } from './ownership.js';
 import { createSeededRandom, loadHiddenCatalogSets, type RandomFn } from './starterSquad.js';
+import { prepareMarketTransferRewardsInTx } from './rewards.js';
 
 export { createSeededRandom, type RandomFn };
 
@@ -844,7 +845,10 @@ export const placeMarketOffer = onCall<
         );
       }
 
-      const [itemBidsSnap, applyFrozenSnapshots] = await Promise.all([
+      const sellerPrevData = (
+        hasRealSeller && sellerUserSnap?.exists ? sellerUserSnap.data() : {}
+      ) as Record<string, any>;
+      const [itemBidsSnap, applyFrozenSnapshots, preparedRewards] = await Promise.all([
         tx.get(firestore.collection('market_bids').where('itemId', '==', itemId)),
         prepareLockedLineupSnapshotsInTx(
           tx,
@@ -855,6 +859,27 @@ export const placeMarketOffer = onCall<
           ],
           'market_clause'
         ),
+        prepareMarketTransferRewardsInTx(tx, firestore, {
+          buyer: {
+            uid,
+            leagueId: listingLeagueId,
+            prevCompletedTransfers: (buyerData as Record<string, any>).completedTransfersCount,
+            playerName,
+          },
+          ...(hasRealSeller
+            ? {
+                seller: {
+                  uid: listing.sellerId,
+                  leagueId: listingLeagueId,
+                  prevCompletedTransfers: sellerPrevData.completedTransfersCount,
+                  salePrice: offerAmount,
+                  purchasePrice: currentOwned?.purchasePrice ?? 0,
+                  playerId: listing.playerId,
+                  playerName,
+                },
+              }
+            : {}),
+        }),
       ]);
 
       applyFrozenSnapshots(nowIso);
@@ -865,6 +890,9 @@ export const placeMarketOffer = onCall<
         {
           id: uid,
           budget: resultingBudget,
+          ...(typeof preparedRewards.nextBuyerTransfersCount === 'number'
+            ? { completedTransfersCount: preparedRewards.nextBuyerTransfersCount }
+            : {}),
         },
         { merge: true }
       );
@@ -909,6 +937,9 @@ export const placeMarketOffer = onCall<
           {
             id: listing.sellerId,
             budget: sellerBudget + offerAmount,
+            ...(typeof preparedRewards.nextSellerTransfersCount === 'number'
+              ? { completedTransfersCount: preparedRewards.nextSellerTransfersCount }
+              : {}),
           },
           { merge: true }
         );
@@ -963,7 +994,17 @@ export const placeMarketOffer = onCall<
       }
 
       // 3. Actualizam registrul de proprietate al ligii, stergem listarea, toate ofertele secrete asociate si cream tranzactia cumparatorului
-      setOwnerInTx(tx, firestore, listingLeagueId, listing.playerId, uid, 'market_clause', nowIso);
+      setOwnerInTx(
+        tx,
+        firestore,
+        listingLeagueId,
+        listing.playerId,
+        uid,
+        'market_clause',
+        nowIso,
+        offerAmount
+      );
+      preparedRewards.applyRewards(nowIso);
       tx.delete(itemRef);
       itemBidsSnap.docs.forEach((bDoc) => {
         tx.delete(bDoc.ref);
@@ -1357,11 +1398,37 @@ export const acceptMarketOffer = onCall<
 
     const sellerUserData = (
       sellerUserSnap.exists ? sellerUserSnap.data() : {}
-    ) as Partial<StoredUserRecord>;
+    ) as Partial<StoredUserRecord> & Record<string, any>;
     const currentSellerBudget =
       typeof sellerUserData.budget === 'number' ? sellerUserData.budget : 5_000_000;
     const newSellerBudget = currentSellerBudget + saleAmount;
     const playerName = String(playerDoc.name || listing.playerId);
+    const acceptBuyerData = (
+      isRealBuyer && buyerUserSnap?.exists ? buyerUserSnap.data() : {}
+    ) as Record<string, any>;
+    const sellerPurchasePrice = ownershipMap.get(listing.playerId)?.purchasePrice ?? 0;
+
+    const preparedRewards = await prepareMarketTransferRewardsInTx(tx, firestore, {
+      seller: {
+        uid: listing.sellerId,
+        leagueId: listingLeagueId,
+        prevCompletedTransfers: sellerUserData.completedTransfersCount,
+        salePrice: saleAmount,
+        purchasePrice: sellerPurchasePrice,
+        playerId: listing.playerId,
+        playerName,
+      },
+      ...(isRealBuyer
+        ? {
+            buyer: {
+              uid: buyerId,
+              leagueId: listingLeagueId,
+              prevCompletedTransfers: acceptBuyerData.completedTransfersCount,
+              playerName,
+            },
+          }
+        : {}),
+    });
 
     // Înghețăm primele 11 înainte de modificarea loturilor dacă etapa e blocată
     applyFrozenSnapshots(nowIso);
@@ -1372,6 +1439,9 @@ export const acceptMarketOffer = onCall<
       {
         id: listing.sellerId,
         budget: newSellerBudget,
+        ...(typeof preparedRewards.nextSellerTransfersCount === 'number'
+          ? { completedTransfersCount: preparedRewards.nextSellerTransfersCount }
+          : {}),
       },
       { merge: true }
     );
@@ -1421,6 +1491,9 @@ export const acceptMarketOffer = onCall<
         {
           id: buyerId,
           budget: currentBuyerBudget - saleAmount,
+          ...(typeof preparedRewards.nextBuyerTransfersCount === 'number'
+            ? { completedTransfersCount: preparedRewards.nextBuyerTransfersCount }
+            : {}),
         },
         { merge: true }
       );
@@ -1455,7 +1528,16 @@ export const acceptMarketOffer = onCall<
         );
       }
 
-      setOwnerInTx(tx, firestore, listingLeagueId, listing.playerId, buyerId, 'market_accept', nowIso);
+      setOwnerInTx(
+        tx,
+        firestore,
+        listingLeagueId,
+        listing.playerId,
+        buyerId,
+        'market_accept',
+        nowIso,
+        saleAmount
+      );
 
       const buyerTxId = `tx_buy_${Date.now()}_${buyerId.slice(0, 5)}`;
       tx.set(firestore.collection('transactions').doc(buyerTxId), {
@@ -1476,6 +1558,7 @@ export const acceptMarketOffer = onCall<
     }
 
     // 3. Stergem listarea, toate ofertele secrete asociate si cream tranzactia vanzatorului
+    preparedRewards.applyRewards(nowIso);
     tx.delete(itemRef);
     bidsSnap.docs.forEach((bDoc) => {
       tx.delete(bDoc.ref);
@@ -1746,6 +1829,20 @@ export const sellPlayerInstantToLeague = onCall<
 
     const currentBudget = typeof userData.budget === 'number' ? userData.budget : 5_000_000;
     const newBudget = currentBudget + officialMarketValue;
+    const playerName = String(playerDoc.name || playerId);
+    const sellerPurchasePrice = ownershipMap.get(playerId)?.purchasePrice ?? 0;
+
+    const preparedRewards = await prepareMarketTransferRewardsInTx(tx, firestore, {
+      seller: {
+        uid,
+        leagueId,
+        prevCompletedTransfers: (userData as Record<string, any>).completedTransfersCount,
+        salePrice: officialMarketValue,
+        purchasePrice: sellerPurchasePrice,
+        playerId,
+        playerName,
+      },
+    });
 
     applyFrozenSnapshots(nowIso);
 
@@ -1754,6 +1851,9 @@ export const sellPlayerInstantToLeague = onCall<
       {
         id: uid,
         budget: newBudget,
+        ...(typeof preparedRewards.nextSellerTransfersCount === 'number'
+          ? { completedTransfersCount: preparedRewards.nextSellerTransfersCount }
+          : {}),
       },
       { merge: true }
     );
@@ -1793,6 +1893,7 @@ export const sellPlayerInstantToLeague = onCall<
     }
 
     releaseInTx(tx, firestore, leagueId, playerId);
+    preparedRewards.applyRewards(nowIso);
 
     if (listingSnap.exists && listingSnap.data()?.sellerId === uid) {
       tx.delete(listingRef);
@@ -1803,7 +1904,6 @@ export const sellPlayerInstantToLeague = onCall<
       });
     }
 
-    const playerName = String(playerDoc.name || playerId);
     const txId = `tx_sell_${Date.now()}_${uid.slice(0, 5)}`;
     const txRef = firestore.collection('transactions').doc(txId);
     const txRecord: StoredTransactionRecord = {
@@ -2175,11 +2275,6 @@ export async function settleExpiredMarketAuctions(
       const bidAmount = Math.round(Number(winningOffer.amount) || 0);
       const nowIso = new Date().toISOString();
 
-      applyFrozenSnapshots(
-        nowIso,
-        new Set(hasRealSeller ? [winnerId, listing.sellerId] : [winnerId])
-      );
-
       const playerDoc = playersMap.get(listing.playerId);
       const playerName = String(playerDoc?.name || listing.playerId);
 
@@ -2190,7 +2285,40 @@ export async function settleExpiredMarketAuctions(
       const buyerSquadRef = candidateSquadRefs[winnerIdx];
       const buyerMemberRef = candidateMemberRefs[winnerIdx];
 
-      const buyerData = (buyerUserSnap.exists ? buyerUserSnap.data() : {}) as Partial<StoredUserRecord>;
+      const buyerData = (
+        buyerUserSnap.exists ? buyerUserSnap.data() : {}
+      ) as Partial<StoredUserRecord> & Record<string, any>;
+      const sellerPrevData = (
+        hasRealSeller && sellerUserSnap?.exists ? sellerUserSnap.data() : {}
+      ) as Partial<StoredUserRecord> & Record<string, any>;
+
+      const preparedRewards = await prepareMarketTransferRewardsInTx(tx, firestore, {
+        buyer: {
+          uid: winnerId,
+          leagueId: listingLeagueId,
+          prevCompletedTransfers: buyerData.completedTransfersCount,
+          playerName,
+        },
+        ...(hasRealSeller
+          ? {
+              seller: {
+                uid: listing.sellerId,
+                leagueId: listingLeagueId,
+                prevCompletedTransfers: sellerPrevData.completedTransfersCount,
+                salePrice: bidAmount,
+                purchasePrice: currentOwned?.purchasePrice ?? 0,
+                playerId: listing.playerId,
+                playerName,
+              },
+            }
+          : {}),
+      });
+
+      applyFrozenSnapshots(
+        nowIso,
+        new Set(hasRealSeller ? [winnerId, listing.sellerId] : [winnerId])
+      );
+
       const buyerSquad = (buyerSquadSnap.exists ? buyerSquadSnap.data() : {}) as Partial<StoredSquadRecord>;
       const buyerBudget = typeof buyerData.budget === 'number' ? buyerData.budget : 5_000_000;
 
@@ -2199,6 +2327,9 @@ export async function settleExpiredMarketAuctions(
         {
           id: winnerId,
           budget: buyerBudget - bidAmount,
+          ...(typeof preparedRewards.nextBuyerTransfersCount === 'number'
+            ? { completedTransfersCount: preparedRewards.nextBuyerTransfersCount }
+            : {}),
         },
         { merge: true }
       );
@@ -2240,8 +2371,10 @@ export async function settleExpiredMarketAuctions(
         listing.playerId,
         winnerId,
         'market_auction_settle',
-        nowIso
+        nowIso,
+        bidAmount
       );
+      preparedRewards.applyRewards(nowIso);
 
       const buyerTxId = `tx_auc_${Date.now()}_${winnerId.slice(0, 5)}_${docSnap.id.slice(-4)}`;
       tx.set(firestore.collection('transactions').doc(buyerTxId), {
@@ -2269,6 +2402,9 @@ export async function settleExpiredMarketAuctions(
           {
             id: listing.sellerId,
             budget: sellerBudget + bidAmount,
+            ...(typeof preparedRewards.nextSellerTransfersCount === 'number'
+              ? { completedTransfersCount: preparedRewards.nextSellerTransfersCount }
+              : {}),
           },
           { merge: true }
         );

@@ -623,7 +623,10 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     const smDetailsList = Array.isArray(smData.details) ? smData.details : [];
     if (Array.isArray(smData.actionTimeline)) {
       smData.actionTimeline.forEach((entry, idx) => {
-        const tid = Number(entry.typeId);
+        const rawTid = Number(entry.typeId);
+        // Compatibilitate backward: intrările vechi din actionTimeline salvate înainte de migrarea la 999114 aveau { typeId: 114, pts: -1 }
+        const tid =
+          rawTid === 114 && Number(entry.pts) === -1 ? SPORTMONKS_PASS_ERROR_TYPE_ID : rawTid;
         const rule = SPORTMONKS_ACTION_LABELS[tid];
         const evType =
           SPORTMONKS_TYPE_TO_EVENT_TYPE[tid] || (tid === SPORTMONKS_PASS_ERROR_TYPE_ID ? 'pass_error' : 'pass_forward');

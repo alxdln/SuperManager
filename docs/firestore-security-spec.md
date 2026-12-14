@@ -15,7 +15,7 @@ Ordinea de lucru: specificație → teste (pozitive + negative) → reguli.
 |---|---|---|
 | Profil (client) | `id`, `email`, `name`, `teamName`, `avatar`, `favoriteClubId`, `createdAt` | Clientul, la creare. `email` și `createdAt` rămân fixe după creare. |
 | Editabile după creare (client) | `name`, `teamName`, `avatar`, `favoriteClubId` | Clientul |
-| Protejate (server) | `budget`, `membership`, `starterPackClaimed`, `leagueId`, `leagueName`, `leagueCode`, `leagueStatus`, `fanCoins`, `checkinsCount`, `squadPlayerIds` | Doar Cloud Functions. La creare, buget inițial (50.000.000), `membership: 'gratuit'` și `starterPackClaimed: false` sunt setate de o funcție, nu de client. |
+| Protejate (server) | `budget`, `membership`, `starterPackClaimed`, `leagueId`, `leagueName`, `leagueCode`, `leagueStatus`, `fanCoins`, `checkinsCount`, `squadPlayerIds`, `dailyStreakCount`, `lastDailyRewardDate`, `completedTransfersCount` | Doar Cloud Functions. La creare, buget inițial (50.000.000), `membership: 'gratuit'` și `starterPackClaimed: false` sunt setate de o funcție, nu de client. |
 
 Orice câmp care nu e în tabel este **refuzat** la creare și actualizare (`hasOnly`).
 
@@ -29,6 +29,8 @@ Legendă: **O** = proprietar, **S** = orice utilizator autentificat, **A** = adm
 | `transfer_market/{id}` | S | F | F | F | Listări publice (fără oferte secrete ale managerilor). |
 | `market_bids/{bidId}` | O (`bidderId == uid`), vânzător (`sellerId == uid`), A | F | F | F | Oferte secrete (sealed-bid) per ofertant și listare. |
 | `transactions/{id}` | O (`userId == uid`), A | F | F | F | |
+| `user_rewards/{rewardId}` | O (`userId == uid`), A | F | F | F | Reward-uri zilnice, final de etapă și milestone-uri; revendicare atomică server-side. |
+| `gameweek_rewards_awarded/{gwId}` | – | F | F | F | Document intern server-side (lock unic per etapă pentru reward-urile de final de etapă). |
 | `squads/{uid}` | S | F | F | F | Loturile. Colecție nouă, înlocuiește `localStorage`. Citirea e publică pentru S, pentru că clasamentul arată loturile. |
 | `leagues/{id}` | S | F | F | F | |
 | `leagues/{id}/owned_players/{playerId}` | S | F | F | F | Registrul unic de proprietate al jucătorilor per ligă. |

@@ -1,5 +1,10 @@
-import React, { createContext, useContext, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useRef, useCallback, useState, useEffect } from 'react';
 import { FantasyContextType } from './types';
+import {
+  checkDailyLoginRewardServer,
+  getPendingUserRewardsServer,
+  type UserRewardItem,
+} from '../lib/firebase';
 import { useAuthDomain } from './domains/useAuthDomain';
 import { useAdminDomain } from './domains/useAdminDomain';
 import { useSquadDomain } from './domains/useSquadDomain';
@@ -20,6 +25,7 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const setAcceptedExtraMembersRef = useRef<any>(() => {});
   const setTransactionsRef = useRef<any>(() => {});
   const setSquadRef = useRef<any>(() => {});
+  const refreshPendingRewardsRef = useRef<() => Promise<UserRewardItem[]>>(async () => []);
   const squadRef = useRef<any>({
     formation: '4-4-2',
     startingSlots: {},
@@ -36,6 +42,10 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const stableSetTransactions = useCallback((val: any) => setTransactionsRef.current(val), []);
   const stableSetSquad = useCallback((val: any) => setSquadRef.current(val), []);
   const getSquad = useCallback(() => squadRef.current, []);
+  const stableCheckPendingRewards = useCallback(
+    () => refreshPendingRewardsRef.current(),
+    []
+  );
 
   // 1. Auth Domain
   const authDomain = useAuthDomain({
@@ -98,6 +108,7 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     addNotification: stableAddNotification,
     addNewsArticle: stableAddNewsArticle,
     reloadMasterDataFromFirestore: adminDomain.reloadMasterDataFromFirestore,
+    onCheckPendingRewards: stableCheckPendingRewards,
   });
   setUnifiedMarketItemsRef.current = marketDomain.setUnifiedMarketItems;
   setTransactionsRef.current = marketDomain.setTransactions;
@@ -121,6 +132,65 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   addNewsArticleRef.current = leaguesDomain.addNewsArticle;
   setLeagueSettingsRef.current = leaguesDomain.setLeagueSettings;
   setAcceptedExtraMembersRef.current = leaguesDomain.setAcceptedExtraMembers;
+
+  // 7. One-shot Pending Rewards Queue (fără onSnapshot continuu)
+  const [pendingRewards, setPendingRewards] = useState<UserRewardItem[]>([]);
+
+  useEffect(() => {
+    if (!authDomain.isAuthenticated) {
+      setPendingRewards([]);
+    }
+  }, [authDomain.isAuthenticated]);
+
+  const enqueuePendingRewards = useCallback((items: UserRewardItem[]) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    setPendingRewards((prev) => {
+      const seen = new Set(prev.map((r) => r.id));
+      const merged = [...prev];
+      for (const item of items) {
+        if (item && item.id && item.status === 'pending' && !seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+      return merged;
+    });
+  }, []);
+
+  const checkStartupDailyRewards = useCallback(async (): Promise<UserRewardItem[]> => {
+    if (!authDomain.isAuthenticated) return [];
+    const res = await checkDailyLoginRewardServer();
+    const list = Array.isArray(res.pendingRewards) ? res.pendingRewards : [];
+    enqueuePendingRewards(list);
+    return list;
+  }, [authDomain.isAuthenticated, enqueuePendingRewards]);
+
+  const refreshPendingRewardsOneShot = useCallback(async (): Promise<UserRewardItem[]> => {
+    if (!authDomain.isAuthenticated) return [];
+    const res = await getPendingUserRewardsServer();
+    const list = Array.isArray(res.pendingRewards) ? res.pendingRewards : [];
+    enqueuePendingRewards(list);
+    return list;
+  }, [authDomain.isAuthenticated, enqueuePendingRewards]);
+
+  refreshPendingRewardsRef.current = refreshPendingRewardsOneShot;
+
+  const markRewardClaimedLocally = useCallback(
+    (rewardId: string, newBudget?: number) => {
+      setPendingRewards((prev) => prev.filter((r) => r.id !== rewardId));
+      if (typeof newBudget === 'number' && Number.isFinite(newBudget)) {
+        authDomain.setUser((prev) => ({
+          ...prev,
+          budget: newBudget,
+        }));
+      }
+    },
+    [authDomain.setUser]
+  );
+
+  const dismissPendingRewardsPopup = useCallback(() => {
+    setPendingRewards([]);
+  }, []);
 
   const contextValue: FantasyContextType = {
     // Auth & User
@@ -270,6 +340,13 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     unreadNotificationsCount: leaguesDomain.unreadNotificationsCount,
     markNotificationsAsRead: leaguesDomain.markNotificationsAsRead,
     dismissNotification: leaguesDomain.dismissNotification,
+
+    // Rewards
+    pendingRewards,
+    checkStartupDailyRewards,
+    refreshPendingRewardsOneShot,
+    markRewardClaimedLocally,
+    dismissPendingRewardsPopup,
   };
 
   return <FantasyContext.Provider value={contextValue}>{children}</FantasyContext.Provider>;
