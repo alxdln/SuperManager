@@ -38,6 +38,7 @@ export interface FantasyContextType {
   login: (email: string, pass: string) => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }>;
   loginWithProvider: (provider: 'apple' | 'google') => Promise<{ success: boolean; hasLeague: boolean; isCreator?: boolean; isPendingApproval?: boolean; starterPackClaimed?: boolean; message?: string }>;
   logout: () => Promise<void> | void;
+  updateUserProfileNames: (newManagerName: string, newTeamName: string) => Promise<{ success: boolean; message: string }>;
   updateUserTeamName: (newName: string) => void;
   updateUserAvatar: (avatarDataUrl: string) => Promise<{ success: boolean; message: string }>;
   updateUserPassword: (newPassword: string, oldPassword?: string) => Promise<{ success: boolean; message: string }>;

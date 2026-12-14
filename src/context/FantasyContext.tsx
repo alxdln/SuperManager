@@ -205,6 +205,7 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     login: authDomain.login,
     loginWithProvider: authDomain.loginWithProvider,
     logout: authDomain.logout,
+    updateUserProfileNames: authDomain.updateUserProfileNames,
     updateUserTeamName: authDomain.updateUserTeamName,
     updateUserAvatar: authDomain.updateUserAvatar,
     updateUserPassword: authDomain.updateUserPassword,

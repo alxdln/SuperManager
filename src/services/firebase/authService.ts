@@ -481,11 +481,12 @@ export async function getAllFirestoreUsers(): Promise<StoredUserAccount[]> {
 
 export async function updateUserProfileOnServer(params: {
   avatar?: string;
+  name?: string;
   teamName?: string;
-}): Promise<{ ok: boolean; avatar?: string; teamName?: string }> {
+}): Promise<{ ok: boolean; avatar?: string; name?: string; teamName?: string }> {
   const callable = httpsCallable<
-    { avatar?: string; teamName?: string },
-    { ok: boolean; avatar: string; teamName: string }
+    { avatar?: string; name?: string; teamName?: string },
+    { ok: boolean; avatar: string; name: string; teamName: string }
   >(functions, 'updateUserProfileServer');
   const response = await callable(params);
   return response.data;

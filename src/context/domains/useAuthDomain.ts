@@ -468,6 +468,63 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
     }
   };
 
+  const updateUserProfileNames = async (
+    newManagerName: string,
+    newTeamName: string
+  ): Promise<{ success: boolean; message: string }> => {
+    const cleanName = newManagerName.trim();
+    const cleanTeamName = newTeamName.trim();
+    if (cleanName.length < 2 || cleanName.length > 50) {
+      return {
+        success: false,
+        message: 'Numele managerului trebuie să aibă între 2 și 50 de caractere.',
+      };
+    }
+    if (cleanTeamName.length < 2 || cleanTeamName.length > 50) {
+      return {
+        success: false,
+        message: 'Numele echipei trebuie să aibă între 2 și 50 de caractere.',
+      };
+    }
+
+    const previousName = user.name;
+    const previousTeamName = user.teamName;
+    const targetUid = auth.currentUser?.uid || user.id;
+
+    setUser((prev) => ({ ...prev, name: cleanName, teamName: cleanTeamName }));
+    setAcceptedExtraMembers((prev) =>
+      prev.map((m) => (m.id === targetUid ? { ...m, name: cleanName, teamName: cleanTeamName } : m))
+    );
+
+    if (auth.currentUser) {
+      try {
+        const res = await updateUserProfileOnServer({
+          name: cleanName,
+          teamName: cleanTeamName,
+        });
+        if (!res?.ok) {
+          throw new Error('Profilul nu a putut fi salvat în baza de date.');
+        }
+      } catch (err: any) {
+        setUser((prev) => ({ ...prev, name: previousName, teamName: previousTeamName }));
+        setAcceptedExtraMembers((prev) =>
+          prev.map((m) =>
+            m.id === targetUid ? { ...m, name: previousName, teamName: previousTeamName } : m
+          )
+        );
+        return {
+          success: false,
+          message: err?.message || 'Profilul nu a putut fi salvat în baza de date.',
+        };
+      }
+    }
+
+    return {
+      success: true,
+      message: 'Profilul managerului și numele echipei au fost actualizate!',
+    };
+  };
+
   const updateUserTeamName = async (newName: string) => {
     const clean = newName.trim();
     if (!clean) return;
@@ -620,6 +677,7 @@ export function useAuthDomain({ addNotification, setLeagueSettings, setAcceptedE
     login,
     loginWithProvider,
     logout,
+    updateUserProfileNames,
     updateUserTeamName,
     updateUserAvatar,
     updateUserPassword,

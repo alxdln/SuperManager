@@ -1090,15 +1090,16 @@ export const updateLeagueSettingsServer = onCall<
 const MAX_AVATAR_LENGTH = 350_000;
 
 /**
- * Actualizeaza poza de profil (`avatar`) si/sau numele echipei (`teamName`) in `users/{uid}`
+ * Actualizeaza poza de profil (`avatar`), numele managerului (`name`) si/sau numele echipei (`teamName`) in `users/{uid}`
  * si sincronizeaza automat modificarile in `league_members/{leagueId}_{uid}`.
  */
 export const updateUserProfileServer = onCall<
   {
     avatar?: string;
+    name?: string;
     teamName?: string;
   },
-  Promise<{ ok: boolean; avatar: string; teamName: string }>
+  Promise<{ ok: boolean; avatar: string; name: string; teamName: string }>
 >({ cors: true }, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
@@ -1121,6 +1122,18 @@ export const updateUserProfileServer = onCall<
     cleanAvatar = rawAvatar;
   }
 
+  let cleanName: string | undefined;
+  if (request.data?.name !== undefined) {
+    const rawName = typeof request.data.name === 'string' ? request.data.name.trim() : '';
+    if (rawName.length < 2 || rawName.length > 50) {
+      throw new HttpsError(
+        'invalid-argument',
+        'Numele managerului trebuie să aibă între 2 și 50 de caractere.'
+      );
+    }
+    cleanName = rawName;
+  }
+
   let cleanTeamName: string | undefined;
   if (request.data?.teamName !== undefined) {
     const rawTeamName = typeof request.data.teamName === 'string' ? request.data.teamName.trim() : '';
@@ -1133,7 +1146,7 @@ export const updateUserProfileServer = onCall<
     cleanTeamName = rawTeamName;
   }
 
-  if (cleanAvatar === undefined && cleanTeamName === undefined) {
+  if (cleanAvatar === undefined && cleanName === undefined && cleanTeamName === undefined) {
     throw new HttpsError('invalid-argument', 'Nu au fost furnizate date pentru actualizare.');
   }
 
@@ -1152,16 +1165,19 @@ export const updateUserProfileServer = onCall<
     const memberSnap = memberRef ? await tx.get(memberRef) : null;
 
     const nextAvatar = cleanAvatar ?? existingUser.avatar;
+    const nextName = cleanName ?? existingUser.name;
     const nextTeamName = cleanTeamName ?? existingUser.teamName;
 
     tx.update(userRef, {
       avatar: nextAvatar,
+      name: nextName,
       teamName: nextTeamName,
     });
 
     if (memberRef && memberSnap?.exists) {
       tx.update(memberRef, {
         avatar: nextAvatar,
+        name: nextName,
         teamName: nextTeamName,
       });
     }
@@ -1169,6 +1185,7 @@ export const updateUserProfileServer = onCall<
     return {
       ok: true,
       avatar: nextAvatar,
+      name: nextName,
       teamName: nextTeamName,
     };
   });
@@ -1279,5 +1296,200 @@ export const deleteUserAccountAdmin = onCall<
   return {
     success: true,
     deletedUserId: targetUserId,
+  };
+});
+
+/**
+ * Elimină un manager dintr-o ligă (exclusiv creatorul ligii sau un admin global `admins/{uid}`):
+ * - șterge membrul din `league_members` și cererile lui `league_requests` din această ligă;
+ * - eliberează jucătorii deținuți din `leagues/{leagueId}/owned_players`;
+ * - curăță listările din `transfer_market` și ofertele din `market_bids` din această ligă;
+ * - șterge `squads/{targetUserId}` și resetează câmpurile de ligă de pe `users/{targetUserId}` (contul rămâne activ);
+ * - scrie o știre în `league_news`.
+ */
+export const removeLeagueMember = onCall<
+  { leagueId: string; targetUserId: string },
+  Promise<{ success: boolean; removedUserId: string; releasedPlayersCount: number }>
+>({ region: 'europe-west1', cors: true }, async (request) => {
+  const callerUid = request.auth?.uid;
+  if (!callerUid) {
+    throw new HttpsError('unauthenticated', 'Trebuie să fii autentificat.');
+  }
+
+  const leagueId = typeof request.data?.leagueId === 'string' ? request.data.leagueId.trim() : '';
+  const targetUserId =
+    typeof request.data?.targetUserId === 'string' ? request.data.targetUserId.trim() : '';
+
+  if (!leagueId || !targetUserId) {
+    throw new HttpsError('invalid-argument', 'leagueId și targetUserId sunt obligatorii.');
+  }
+
+  const firestore = db();
+  const leagueRef = firestore.collection('leagues').doc(leagueId);
+  const adminRef = firestore.collection('admins').doc(callerUid);
+  const [leagueSnap, adminSnap] = await Promise.all([leagueRef.get(), adminRef.get()]);
+
+  if (!leagueSnap.exists) {
+    throw new HttpsError('not-found', 'Liga nu a fost găsită.');
+  }
+
+  const leagueData = (leagueSnap.data() || {}) as Partial<StoredLeagueRecord>;
+  const leagueCreatorId = String(leagueData.creatorId || '').trim();
+  const isCreator = leagueCreatorId === callerUid;
+  const isGlobalAdmin = adminSnap.exists;
+
+  if (!isCreator && !isGlobalAdmin) {
+    throw new HttpsError(
+      'permission-denied',
+      'Doar creatorul ligii sau un administrator global poate elimina manageri din ligă.'
+    );
+  }
+
+  if (targetUserId === callerUid || (leagueCreatorId && targetUserId === leagueCreatorId)) {
+    throw new HttpsError('failed-precondition', 'Creatorul ligii nu poate fi eliminat.');
+  }
+
+  const memberRef = firestore.collection('league_members').doc(`${leagueId}_${targetUserId}`);
+  const userRef = firestore.collection('users').doc(targetUserId);
+  const squadRef = firestore.collection('squads').doc(targetUserId);
+
+  const [memberSnap, userSnap, squadSnap] = await Promise.all([
+    memberRef.get(),
+    userRef.get(),
+    squadRef.get(),
+  ]);
+
+  const userData = userSnap.exists ? (userSnap.data() as Partial<StoredUserRecord>) : null;
+  const memberData = memberSnap.exists
+    ? (memberSnap.data() as Partial<StoredLeagueMemberRecord>)
+    : null;
+  const belongsToLeague =
+    memberSnap.exists || String(userData?.leagueId || '').trim() === leagueId;
+
+  if (!belongsToLeague) {
+    throw new HttpsError('not-found', 'Managerul nu face parte din această ligă.');
+  }
+
+  const [
+    ownedSnap,
+    listingsSnap,
+    bidsByBidderSnap,
+    bidsBySellerSnap,
+    joinRequestsSnap,
+  ] = await Promise.all([
+    ownedPlayersCollection(firestore, leagueId).where('ownerId', '==', targetUserId).get(),
+    firestore.collection('transfer_market').where('sellerId', '==', targetUserId).get(),
+    firestore.collection('market_bids').where('bidderId', '==', targetUserId).get(),
+    firestore.collection('market_bids').where('sellerId', '==', targetUserId).get(),
+    firestore.collection('league_requests').where('userId', '==', targetUserId).get(),
+  ]);
+
+  const refsToDelete = new Map<string, FirebaseFirestore.DocumentReference>();
+  const addDeleteRef = (ref: FirebaseFirestore.DocumentReference) => {
+    refsToDelete.set(ref.path, ref);
+  };
+
+  if (memberSnap.exists) {
+    addDeleteRef(memberRef);
+  }
+  ownedSnap.forEach((docSnap) => addDeleteRef(docSnap.ref));
+
+  const deletedListingIds = new Set<string>();
+  listingsSnap.forEach((docSnap) => {
+    const data = docSnap.data() || {};
+    if (String(data.leagueId || '').trim() === leagueId) {
+      addDeleteRef(docSnap.ref);
+      deletedListingIds.add(docSnap.id);
+    }
+  });
+
+  bidsByBidderSnap.forEach((docSnap) => {
+    const data = docSnap.data() || {};
+    if (String(data.leagueId || '').trim() === leagueId) {
+      addDeleteRef(docSnap.ref);
+    }
+  });
+
+  bidsBySellerSnap.forEach((docSnap) => {
+    const data = docSnap.data() || {};
+    if (
+      String(data.leagueId || '').trim() === leagueId ||
+      deletedListingIds.has(String(data.itemId || '').trim())
+    ) {
+      addDeleteRef(docSnap.ref);
+    }
+  });
+
+  joinRequestsSnap.forEach((docSnap) => {
+    const data = docSnap.data() || {};
+    if (String(data.leagueId || '').trim() === leagueId) {
+      addDeleteRef(docSnap.ref);
+    }
+  });
+
+  if (squadSnap.exists) {
+    addDeleteRef(squadRef);
+  }
+
+  const nowIso = new Date().toISOString();
+  const targetName = String(memberData?.name || userData?.name || 'Manager').trim() || 'Manager';
+  const targetTeamName =
+    String(memberData?.teamName || userData?.teamName || targetName).trim() || targetName;
+  const newsId = `news_kick_${Date.now()}_${targetUserId.slice(0, 6)}`;
+  const newsRef = firestore.collection('league_news').doc(newsId);
+  const newsPayload = {
+    id: newsId,
+    leagueId,
+    userId: targetUserId,
+    title: targetTeamName,
+    summary: `${targetName} a fost eliminat din ligă`,
+    content: '',
+    tag: 'ETAPĂ',
+    timestamp: Date.now(),
+    date: 'azi',
+  };
+
+  const userUpdatePayload = {
+    leagueId: '',
+    leagueCode: '',
+    leagueName: '',
+    leagueStatus: 'none' as const,
+    starterPackClaimed: false,
+    updatedAt: nowIso,
+  };
+
+  const allDeleteRefs = Array.from(refsToDelete.values());
+  const BATCH_CHUNK = 440;
+
+  if (allDeleteRefs.length <= BATCH_CHUNK) {
+    const batch = firestore.batch();
+    for (const ref of allDeleteRefs) {
+      batch.delete(ref);
+    }
+    if (userSnap.exists) {
+      batch.set(userRef, userUpdatePayload, { merge: true });
+    }
+    batch.set(newsRef, newsPayload);
+    await batch.commit();
+  } else {
+    for (let i = 0; i < allDeleteRefs.length; i += BATCH_CHUNK) {
+      const batch = firestore.batch();
+      for (const ref of allDeleteRefs.slice(i, i + BATCH_CHUNK)) {
+        batch.delete(ref);
+      }
+      if (i === 0) {
+        if (userSnap.exists) {
+          batch.set(userRef, userUpdatePayload, { merge: true });
+        }
+        batch.set(newsRef, newsPayload);
+      }
+      await batch.commit();
+    }
+  }
+
+  return {
+    success: true,
+    removedUserId: targetUserId,
+    releasedPlayersCount: ownedSnap.size,
   };
 });

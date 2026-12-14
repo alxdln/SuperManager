@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useFantasy } from '../../context/FantasyContext';
 import {
   X,
@@ -15,8 +15,9 @@ import {
   ArrowRight,
   RefreshCw,
   Camera,
+  UserMinus,
 } from 'lucide-react';
-import { sendPasswordResetLink } from '../../lib/firebase';
+import { sendPasswordResetLink, removeLeagueMemberServer } from '../../lib/firebase';
 import { BETA_FEATURES } from '../../config/betaFlags';
 
 interface AuthAndSettingsModalProps {
@@ -35,16 +36,19 @@ export const AuthAndSettingsModal: React.FC<AuthAndSettingsModalProps> = ({
     loginWithProvider,
     logout,
     isAdmin,
-    updateUserTeamName,
+    updateUserProfileNames,
     updateUserAvatar,
     updateUserPassword,
     updateUserEmail,
     leagueSettings,
+    leagueMembers,
     updateLeagueSettings,
   } = useFantasy();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'leagueAdmin' | 'creatorAuth' | 'auth'>('profile');
+  const [managerName, setManagerName] = useState(user.name);
   const [teamName, setTeamName] = useState(user.teamName);
+  const [profileSaveStatus, setProfileSaveStatus] = useState<{ error?: string; success?: string } | null>(null);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -65,13 +69,26 @@ export const AuthAndSettingsModal: React.FC<AuthAndSettingsModalProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Action loading states
-  const [isSavingTeamName, setIsSavingTeamName] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingLeagueSettings, setIsSavingLeagueSettings] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarStatus, setAvatarStatus] = useState<{ error?: string; success?: string } | null>(null);
+
+  // League member removal state
+  const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState<string | null>(null);
+  const [isRemovingMemberId, setIsRemovingMemberId] = useState<string | null>(null);
+  const [memberRemoveStatus, setMemberRemoveStatus] = useState<{ error?: string; success?: string } | null>(null);
+
+  useEffect(() => {
+    setManagerName(user.name);
+  }, [user.name]);
+
+  useEffect(() => {
+    setTeamName(user.teamName);
+  }, [user.teamName]);
 
   const resizeImageFileToDataUrl = (file: File, size = 256): Promise<string> => {
     if (!file.type.startsWith('image/')) {
@@ -128,17 +145,31 @@ export const AuthAndSettingsModal: React.FC<AuthAndSettingsModalProps> = ({
     }
   };
 
-  const handleSaveTeamName = async (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!teamName.trim()) return;
-    setIsSavingTeamName(true);
+    setProfileSaveStatus(null);
+    const cleanManager = managerName.trim();
+    const cleanTeam = teamName.trim();
+    if (cleanManager.length < 2 || cleanManager.length > 50) {
+      setProfileSaveStatus({ error: 'Numele managerului trebuie să aibă între 2 și 50 de caractere.' });
+      return;
+    }
+    if (cleanTeam.length < 2 || cleanTeam.length > 50) {
+      setProfileSaveStatus({ error: 'Numele echipei trebuie să aibă între 2 și 50 de caractere.' });
+      return;
+    }
+    setIsSavingProfile(true);
     try {
-      await updateUserTeamName(teamName.trim());
-      onClose();
-    } catch (err) {
-      console.error(err);
+      const res = await updateUserProfileNames(cleanManager, cleanTeam);
+      if (res.success) {
+        setProfileSaveStatus({ success: res.message });
+      } else {
+        setProfileSaveStatus({ error: res.message });
+      }
+    } catch (err: any) {
+      setProfileSaveStatus({ error: err?.message || 'Eroare la actualizarea profilului.' });
     } finally {
-      setIsSavingTeamName(false);
+      setIsSavingProfile(false);
     }
   };
 
@@ -155,6 +186,25 @@ export const AuthAndSettingsModal: React.FC<AuthAndSettingsModalProps> = ({
       console.error(err);
     } finally {
       setIsSavingLeagueSettings(false);
+    }
+  };
+
+  const handleConfirmRemoveMember = async (memberId: string, memberName: string) => {
+    if (!user.leagueId || isRemovingMemberId) return;
+    setIsRemovingMemberId(memberId);
+    setMemberRemoveStatus(null);
+    try {
+      const res = await removeLeagueMemberServer(user.leagueId, memberId);
+      setConfirmRemoveMemberId(null);
+      setMemberRemoveStatus({
+        success: `${memberName} a fost eliminat din ligă (${res.releasedPlayersCount} jucători eliberați).`,
+      });
+    } catch (err: any) {
+      setMemberRemoveStatus({
+        error: err?.message || 'Nu am putut elimina managerul din ligă.',
+      });
+    } finally {
+      setIsRemovingMemberId(null);
     }
   };
 
@@ -295,7 +345,7 @@ export const AuthAndSettingsModal: React.FC<AuthAndSettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-5 text-slate-100 shadow-2xl space-y-4">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-3xl p-5 text-slate-100 shadow-2xl space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2">
@@ -360,7 +410,7 @@ export const AuthAndSettingsModal: React.FC<AuthAndSettingsModalProps> = ({
 
         {/* TAB 1: PROFILE */}
         {activeTab === 'profile' && (
-          <form onSubmit={handleSaveTeamName} className="space-y-3.5 text-xs">
+          <form onSubmit={handleSaveProfile} className="space-y-3.5 text-xs">
             <input
               ref={avatarInputRef}
               type="file"
@@ -451,73 +501,206 @@ export const AuthAndSettingsModal: React.FC<AuthAndSettingsModalProps> = ({
             </div>
 
             <div>
-              <label className="text-slate-300 font-semibold block mb-1">Numele Echipei Tale Fantasy</label>
+              <label className="text-slate-300 font-semibold block mb-1">Numele Managerului</label>
               <input
                 type="text"
-                value={teamName}
-                onChange={(e) => setTeamName(e.target.value)}
+                value={managerName}
+                onChange={(e) => setManagerName(e.target.value)}
+                minLength={2}
+                maxLength={50}
                 className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-bold"
                 required
               />
             </div>
 
+            <div>
+              <label className="text-slate-300 font-semibold block mb-1">Numele Echipei Tale Fantasy</label>
+              <input
+                type="text"
+                value={teamName}
+                onChange={(e) => setTeamName(e.target.value)}
+                minLength={2}
+                maxLength={50}
+                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-bold"
+                required
+              />
+            </div>
+
+            {profileSaveStatus?.error && (
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[11px] font-semibold">
+                {profileSaveStatus.error}
+              </div>
+            )}
+            {profileSaveStatus?.success && (
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold">
+                {profileSaveStatus.success}
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={isSavingTeamName}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={isSavingProfile}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
-              {isSavingTeamName && <RefreshCw className="w-4 h-4 animate-spin text-current" />}
-              <span>Salvează Numele Echipei</span>
+              {isSavingProfile && <RefreshCw className="w-4 h-4 animate-spin text-current" />}
+              <span>Salvează Profilul</span>
             </button>
           </form>
         )}
 
         {/* TAB 2: LEAGUE ADMIN SETTINGS (Mutat sus la setări) */}
         {activeTab === 'leagueAdmin' && (
-          <form onSubmit={handleSaveLeagueSettings} className="space-y-3 text-xs">
-            <div className="border-b border-slate-800 pb-2">
-              <span className="text-slate-300 font-bold block">Setări Administrative Ligă</span>
-              <p className="text-slate-400 text-[11px]">
-                Gestionează regulile de transfer și parametrii financiari ai ligii tale private.
-              </p>
-            </div>
+          <div className="space-y-4 text-xs">
+            <form onSubmit={handleSaveLeagueSettings} className="space-y-3">
+              <div className="border-b border-slate-800 pb-2">
+                <span className="text-slate-300 font-bold block">Setări Administrative Ligă</span>
+                <p className="text-slate-400 text-[11px]">
+                  Gestionează regulile de transfer și parametrii financiari ai ligii tale private.
+                </p>
+              </div>
 
-            <div>
-              <label className="text-slate-300 font-semibold block mb-1">Numele Ligii</label>
-              <input
-                type="text"
-                value={adminLeagueName}
-                onChange={(e) => setAdminLeagueName(e.target.value)}
-                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-bold"
-                required
-              />
-            </div>
+              <div>
+                <label className="text-slate-300 font-semibold block mb-1">Numele Ligii</label>
+                <input
+                  type="text"
+                  value={adminLeagueName}
+                  onChange={(e) => setAdminLeagueName(e.target.value)}
+                  className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-bold"
+                  required
+                />
+              </div>
 
-            <div>
-              <label className="text-slate-300 font-semibold block mb-1">Număr Maxim Jucători în Lot</label>
-              <input
-                type="number"
-                min="11"
-                max="25"
-                value={adminMaxSquadSize}
-                onChange={(e) => setAdminMaxSquadSize(Number(e.target.value))}
-                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-mono font-bold"
-                required
-              />
-              <span className="text-[10px] text-slate-400 mt-1 block">
-                Standard regulament: 16 jucători (minim 11, minim 1 portar).
-              </span>
-            </div>
+              <div>
+                <label className="text-slate-300 font-semibold block mb-1">Număr Maxim Jucători în Lot</label>
+                <input
+                  type="number"
+                  min="11"
+                  max="25"
+                  value={adminMaxSquadSize}
+                  onChange={(e) => setAdminMaxSquadSize(Number(e.target.value))}
+                  className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-mono font-bold"
+                  required
+                />
+                <span className="text-[10px] text-slate-400 mt-1 block">
+                  Standard regulament: 16 jucători (minim 11, minim 1 portar).
+                </span>
+              </div>
 
-            <button
-              type="submit"
-              disabled={isSavingLeagueSettings}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition-all shadow-md mt-2 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isSavingLeagueSettings && <RefreshCw className="w-4 h-4 animate-spin text-current" />}
-              <span>Salvează Setările Ligii</span>
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={isSavingLeagueSettings}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition-all shadow-md mt-2 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isSavingLeagueSettings && <RefreshCw className="w-4 h-4 animate-spin text-current" />}
+                <span>Salvează Setările Ligii</span>
+              </button>
+            </form>
+
+            {(leagueSettings.creatorId === user.id || isAdmin) && user.leagueId && (
+              <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-200 font-bold">
+                    Membri Ligă ({leagueMembers.length})
+                  </span>
+                </div>
+
+                {memberRemoveStatus?.error && (
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[11px] font-semibold">
+                    {memberRemoveStatus.error}
+                  </div>
+                )}
+                {memberRemoveStatus?.success && (
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold">
+                    {memberRemoveStatus.success}
+                  </div>
+                )}
+
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                  {leagueMembers.map((m) => {
+                    const isMemberCreator = m.id === leagueSettings.creatorId;
+                    const canRemove = m.id !== user.id && !isMemberCreator;
+                    const isConfirming = confirmRemoveMemberId === m.id;
+                    const isRemovingThis = isRemovingMemberId === m.id;
+
+                    return (
+                      <div
+                        key={m.id}
+                        className="p-2.5 rounded-2xl bg-slate-800/50 border border-slate-800 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <img
+                              src={
+                                m.avatar ||
+                                `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || 'M')}&background=1e293b&color=ffffff`
+                              }
+                              alt={m.name}
+                              className="w-8 h-8 rounded-full object-cover bg-slate-700 border border-slate-700 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-white font-bold truncate">
+                                  {m.teamName || m.name}
+                                </span>
+                                {isMemberCreator && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-extrabold uppercase shrink-0">
+                                    Creator
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400 truncate">{m.name}</p>
+                            </div>
+                          </div>
+
+                          {canRemove && !isConfirming && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMemberRemoveStatus(null);
+                                setConfirmRemoveMemberId(m.id);
+                              }}
+                              disabled={Boolean(isRemovingMemberId)}
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                              <span>Elimină</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {canRemove && isConfirming && (
+                          <div className="pt-2 border-t border-slate-700/70 space-y-2">
+                            <p className="text-[11px] text-rose-200 leading-snug">
+                              Elimini pe <span className="font-bold text-white">{m.name}</span> din ligă? Jucătorii lui devin liberi, contul rămâne activ.
+                            </p>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveMemberId(null)}
+                                disabled={isRemovingThis}
+                                className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold text-[11px] transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                Anulează
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmRemoveMember(m.id, m.name)}
+                                disabled={isRemovingThis}
+                                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {isRemovingThis && <RefreshCw className="w-3 h-3 animate-spin" />}
+                                <span>Confirmă</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {/* TAB 3: CREATOR HUB ACCESS (Securizat exclusiv prin document admins/{uid} în Firestore) */}

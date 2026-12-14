@@ -1339,7 +1339,7 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(squadBSnapAfter.data()?.benchPlayerIds?.length, 1);
     });
 
-    it('POZITIV: updateUserProfileServer actualizeaza avatar si teamName atat in users/{uid} cat si in league_members/{leagueId}_{uid}', async () => {
+    it('POZITIV & NEGATIV: updateUserProfileServer actualizeaza avatar, name si teamName in users/{uid} si league_members/{leagueId}_{uid}', async () => {
       const pass = 'Parola123!';
       const initUser = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
       const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
@@ -1362,23 +1362,32 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       const sampleDataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAA==';
       const updateRes = await updateProfileFn({
         avatar: sampleDataUrl,
+        name: 'Manager Actualizat',
         teamName: 'Avatar Actualizat FC',
       });
       assert.equal(updateRes.data.ok, true);
       assert.equal(updateRes.data.avatar, sampleDataUrl);
+      assert.equal(updateRes.data.name, 'Manager Actualizat');
       assert.equal(updateRes.data.teamName, 'Avatar Actualizat FC');
 
       const userSnap = await getDoc(doc(clientDb, 'users', uid));
       assert.equal(userSnap.data()?.avatar, sampleDataUrl);
+      assert.equal(userSnap.data()?.name, 'Manager Actualizat');
       assert.equal(userSnap.data()?.teamName, 'Avatar Actualizat FC');
 
       const memberSnap = await getDoc(doc(clientDb, 'league_members', `${leagueId}_${uid}`));
       assert.equal(memberSnap.exists(), true);
       assert.equal(memberSnap.data()?.avatar, sampleDataUrl);
+      assert.equal(memberSnap.data()?.name, 'Manager Actualizat');
       assert.equal(memberSnap.data()?.teamName, 'Avatar Actualizat FC');
 
       await assert.rejects(
         () => updateProfileFn({ avatar: 'javascript:alert(1)' }),
+        (err: any) => err?.code === 'functions/invalid-argument'
+      );
+
+      await assert.rejects(
+        () => updateProfileFn({ name: 'A' }),
         (err: any) => err?.code === 'functions/invalid-argument'
       );
     });
@@ -7261,6 +7270,188 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
         .get();
       const profitRewards = allUserRewardsSnap.docs.filter((d: any) => d.data().type === 'sale_profit');
       assert.equal(profitRewards.length, 5);
+    });
+  });
+
+  describe('Eliminare manager din ligă (removeLeagueMember)', () => {
+    it('NEGATIV & POZITIV: blocheaza non-creator/creatorul, elibereaza jucatorii si pastreaza contul activ', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${AUTH_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const tag = `rm_${Date.now()}`;
+      const pass = 'SuperTest!2026';
+
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+      const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
+      const joinLeagueFn = httpsCallable<any, any>(clientFunctions, 'joinLeagueByCode');
+      const removeFn = httpsCallable<any, any>(clientFunctions, 'removeLeagueMember');
+
+      // 1. Creatorul creeaza liga
+      const creatorEmail = `${tag}_creator@supermanager.ro`;
+      const creatorCred = await createUserWithEmailAndPassword(clientAuth, creatorEmail, pass);
+      const creatorUid = creatorCred.user.uid;
+      await initUserFn({ name: 'Creator Liga', teamName: 'Creator FC' });
+      const lgRes = await createLeagueFn({
+        name: 'Liga Eliminare Test',
+        startingBudget: 5_000_000,
+        maxSameClubPlayers: 3,
+      });
+      const lgId = lgRes.data.league.id;
+      const lgCode = lgRes.data.league.code;
+
+      // 2. Manager tinta + alt manager normal intra in liga
+      const targetEmail = `${tag}_target@supermanager.ro`;
+      const targetCred = await createUserWithEmailAndPassword(clientAuth, targetEmail, pass);
+      const targetUid = targetCred.user.uid;
+      await initUserFn({ name: 'Manager Tinta', teamName: 'Tinta FC' });
+      await joinLeagueFn({ code: lgCode });
+
+      const otherEmail = `${tag}_other@supermanager.ro`;
+      const otherCred = await createUserWithEmailAndPassword(clientAuth, otherEmail, pass);
+      const otherUid = otherCred.user.uid;
+      await initUserFn({ name: 'Alt Manager', teamName: 'Other FC' });
+      await joinLeagueFn({ code: lgCode });
+
+      // Seed owned_players, squad, listare, oferte si cerere
+      await Promise.all([
+        adminDb.collection('squads').doc(targetUid).set({
+          userId: targetUid,
+          leagueId: lgId,
+          startingSlots: { gk: 'p_rm_1' },
+          benchPlayerIds: ['p_rm_2'],
+        }),
+        adminDb
+          .collection('leagues')
+          .doc(lgId)
+          .collection('owned_players')
+          .doc('p_rm_1')
+          .set({ playerId: 'p_rm_1', ownerId: targetUid }),
+        adminDb
+          .collection('leagues')
+          .doc(lgId)
+          .collection('owned_players')
+          .doc('p_rm_2')
+          .set({ playerId: 'p_rm_2', ownerId: targetUid }),
+        adminDb
+          .collection('leagues')
+          .doc(lgId)
+          .collection('owned_players')
+          .doc('p_rm_keep')
+          .set({ playerId: 'p_rm_keep', ownerId: creatorUid }),
+        adminDb.collection('transfer_market').doc(`${lgId}_p_rm_1`).set({
+          id: `${lgId}_p_rm_1`,
+          leagueId: lgId,
+          playerId: 'p_rm_1',
+          sellerId: targetUid,
+        }),
+        adminDb.collection('market_bids').doc(`${lgId}_p_rm_1_${otherUid}`).set({
+          id: `${lgId}_p_rm_1_${otherUid}`,
+          itemId: `${lgId}_p_rm_1`,
+          leagueId: lgId,
+          bidderId: otherUid,
+          sellerId: targetUid,
+          amount: 400_000,
+        }),
+        adminDb.collection('market_bids').doc(`${lgId}_free_${targetUid}`).set({
+          id: `${lgId}_free_${targetUid}`,
+          itemId: `${lgId}_free`,
+          leagueId: lgId,
+          bidderId: targetUid,
+          sellerId: 'superliga_lpf',
+          amount: 600_000,
+        }),
+        adminDb.collection('league_requests').doc(`${lgId}_${targetUid}`).set({
+          leagueId: lgId,
+          userId: targetUid,
+          status: 'accepted',
+        }),
+      ]);
+
+      // User normal (non-creator, non-admin) -> permission-denied
+      await signInWithEmailAndPassword(clientAuth, otherEmail, pass);
+      await assert.rejects(
+        () => removeFn({ leagueId: lgId, targetUserId: targetUid }),
+        (err: any) => err?.code === 'functions/permission-denied'
+      );
+
+      // Creatorul incearca sa se elimine pe el insusi -> failed-precondition
+      await signInWithEmailAndPassword(clientAuth, creatorEmail, pass);
+      await assert.rejects(
+        () => removeFn({ leagueId: lgId, targetUserId: creatorUid }),
+        (err: any) => err?.code === 'functions/failed-precondition'
+      );
+
+      // Creatorul elimina managerul tinta
+      const res = await removeFn({ leagueId: lgId, targetUserId: targetUid });
+      assert.equal(res.data.success, true);
+      assert.equal(res.data.removedUserId, targetUid);
+      assert.equal(res.data.releasedPlayersCount, 2);
+
+      // Verificari curatare liga + pastrare cont
+      assert.equal(
+        (await adminDb.collection('league_members').doc(`${lgId}_${targetUid}`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('league_requests').doc(`${lgId}_${targetUid}`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc('p_rm_1').get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc('p_rm_2').get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('leagues').doc(lgId).collection('owned_players').doc('p_rm_keep').get()).exists,
+        true
+      );
+      assert.equal(
+        (await adminDb.collection('transfer_market').doc(`${lgId}_p_rm_1`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${lgId}_p_rm_1_${otherUid}`).get()).exists,
+        false
+      );
+      assert.equal(
+        (await adminDb.collection('market_bids').doc(`${lgId}_free_${targetUid}`).get()).exists,
+        false
+      );
+      assert.equal((await adminDb.collection('squads').doc(targetUid).get()).exists, false);
+
+      // Contul users/{targetUid} si Firebase Auth raman active, dar fara liga
+      const updatedUserSnap = await adminDb.collection('users').doc(targetUid).get();
+      assert.equal(updatedUserSnap.exists, true);
+      assert.equal(updatedUserSnap.data()?.leagueId, '');
+      assert.equal(updatedUserSnap.data()?.leagueCode, '');
+      assert.equal(updatedUserSnap.data()?.leagueName, '');
+      assert.equal(updatedUserSnap.data()?.leagueStatus, 'none');
+      assert.equal(updatedUserSnap.data()?.starterPackClaimed, false);
+      assert.equal(updatedUserSnap.data()?.email, targetEmail);
+
+      // Managerul eliminat se poate autentifica in continuare in contul lui
+      const reloginCred = await signInWithEmailAndPassword(clientAuth, targetEmail, pass);
+      assert.equal(reloginCred.user.uid, targetUid);
+
+      // Stire in league_news (pe langa stirea de la join, care are tot tag 'ETAPĂ')
+      const newsSnap = await adminDb
+        .collection('league_news')
+        .where('leagueId', '==', lgId)
+        .where('userId', '==', targetUid)
+        .get();
+      const kickNewsDocs = newsSnap.docs.filter(
+        (d: any) =>
+          d.data().tag === 'ETAPĂ' &&
+          String(d.data().summary || '').includes('a fost eliminat din ligă')
+      );
+      assert.equal(kickNewsDocs.length, 1);
     });
   });
 });

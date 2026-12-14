@@ -52,6 +52,7 @@ export {
   updateLeagueSettingsServer,
   updateUserProfileServer,
   deleteUserAccountAdmin,
+  removeLeagueMember,
 } from './leagues.js';
 
 export {

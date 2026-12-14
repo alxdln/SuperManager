@@ -225,6 +225,21 @@ export async function updateLeagueSettingsCallable(params: {
 }
 
 /**
+ * Elimină un manager dintr-o ligă fără a-i șterge contul, eliberând jucătorii lui.
+ */
+export async function removeLeagueMemberServer(
+  leagueId: string,
+  targetUserId: string
+): Promise<{ success: boolean; removedUserId: string; releasedPlayersCount: number }> {
+  const callable = httpsCallable<
+    { leagueId: string; targetUserId: string },
+    { success: boolean; removedUserId: string; releasedPlayersCount: number }
+  >(functions, 'removeLeagueMember');
+  const response = await callable({ leagueId, targetUserId });
+  return response.data;
+}
+
+/**
  * Citeste o liga din Firestore dupa ID.
  */
 export async function getFirestoreLeagueById(leagueId: string): Promise<StoredLeagueData | null> {
