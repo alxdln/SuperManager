@@ -63,6 +63,32 @@ export const TacticalPitchView: React.FC = () => {
   const [selectedPlayerForModal, setSelectedPlayerForModal] = useState<Player | null>(null);
   const [showFormationMenu, setShowFormationMenu] = useState(false);
 
+  const captainTipStorageKey = `supermanager_captain_tip_seen_${user?.id || 'guest'}`;
+  const [showCaptainTip, setShowCaptainTip] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(captainTipStorageKey) !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setShowCaptainTip(localStorage.getItem(captainTipStorageKey) !== '1');
+    } catch {
+      setShowCaptainTip(false);
+    }
+  }, [captainTipStorageKey]);
+
+  const handleDismissCaptainTip = () => {
+    try {
+      localStorage.setItem(captainTipStorageKey, '1');
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+    setShowCaptainTip(false);
+  };
+
   useEffect(() => {
     if (isLineupLocked) {
       setShowFormationMenu(false);
@@ -113,8 +139,6 @@ export const TacticalPitchView: React.FC = () => {
       return pId ? playerMap.get(pId) : undefined;
     })
     .filter((p): p is Player => Boolean(p));
-
-  const captainPlayer = squad.captainPlayerId ? playerMap.get(squad.captainPlayerId) : null;
 
   const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
 
@@ -320,28 +344,27 @@ export const TacticalPitchView: React.FC = () => {
         </div>
       )}
 
-      {/* Active Captain Banner (x2 points at final whistle) */}
-      <div className="p-2.5 px-3.5 rounded-2xl bg-amber-950/30 border border-amber-500/30 flex items-center justify-between text-xs text-amber-200 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>
-            Căpitanul primește <b>x2 puncte la finalizarea meciului</b>.
-            {captainPlayer && (
-              <span className="ml-1.5 font-bold text-amber-300">
-                (Activ: {captainPlayer.lastName || captainPlayer.name})
-              </span>
-            )}
-          </span>
+      {/* One-time dismissible Captain x2 tip */}
+      {showCaptainTip && (
+        <div className="p-3 rounded-2xl bg-amber-950/35 border border-amber-500/35 flex items-center justify-between gap-3 text-xs text-amber-100 shadow-sm">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Crown className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">
+              Căpitanul echipei tale primește <strong className="text-amber-300 font-extrabold">×2 puncte</strong> la finalizarea meciului. Îl poți schimba oricând înainte de startul etapei.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDismissCaptainTip}
+            className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] transition-colors cursor-pointer"
+          >
+            Am înțeles
+          </button>
         </div>
-        {captainPlayer && (
-          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
-            2x BONUS
-          </span>
-        )}
-      </div>
+      )}
 
       {/* Realistic Grass Soccer Pitch Container */}
-      <div className="relative w-full aspect-[4/5] sm:aspect-[4/4.8] max-w-xl mx-auto rounded-3xl soccer-pitch-pattern border-2 border-emerald-900/80 shadow-2xl overflow-hidden p-3 select-none">
+      <div className="relative w-full min-h-[470px] sm:min-h-[530px] aspect-[4/5] sm:aspect-[4/4.8] max-w-xl mx-auto rounded-3xl soccer-pitch-pattern border-2 border-emerald-900/80 shadow-2xl overflow-hidden p-3 select-none">
         {/* Pitch Markings SVG Overlay */}
         <div className="absolute inset-2 border-2 pitch-line rounded-2xl pointer-events-none opacity-40">
           {/* Halfway line */}
@@ -438,7 +461,7 @@ export const TacticalPitchView: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Schimbă Titular (direct sub nume, buton mai mare pentru mobil) */}
+                  {/* Schimbă Titular (direct sub nume, buton compact fără suprapunere cu GK) */}
                   {!isLineupLocked && (
                     <button
                       type="button"
@@ -452,11 +475,11 @@ export const TacticalPitchView: React.FC = () => {
                           playerId,
                         });
                       }}
-                      className="mt-1 px-3 py-1 min-w-[36px] min-h-[22px] sm:min-h-[24px] rounded-full bg-slate-900/95 hover:bg-emerald-500 border border-slate-600/90 hover:border-emerald-400 text-slate-200 hover:text-slate-950 flex items-center justify-center shadow-md transition-all active:scale-95 cursor-pointer group/swap"
+                      className="mt-[2px] px-2 py-0 min-w-[32px] h-[20px] sm:h-[22px] rounded-full bg-slate-900/95 hover:bg-emerald-500 border border-slate-600/90 hover:border-emerald-400 text-slate-200 hover:text-slate-950 flex items-center justify-center shadow-md transition-all active:scale-95 cursor-pointer group/swap"
                       title="Schimbă titular"
                       aria-label="Schimbă titular"
                     >
-                      <ArrowLeftRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4]" />
+                      <ArrowLeftRight className="w-3.5 h-3.5 stroke-[2.4]" />
                     </button>
                   )}
                 </div>

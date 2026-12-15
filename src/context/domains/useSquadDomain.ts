@@ -706,8 +706,30 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
     const currentInSlot = squad.startingSlots[slotId];
     const newSlots = { ...squad.startingSlots };
 
+    const prevSlotId =
+      Object.keys(newSlots).find((sId) => sId !== slotId && newSlots[sId] === playerId) || null;
+
+    if (prevSlotId) {
+      const prevSlot = currentConfig.slots.find((s) => s.slotId === prevSlotId);
+      const currentInSlotPlayer = currentInSlot
+        ? players.find((pl) => pl.id === currentInSlot)
+        : undefined;
+
+      if (
+        currentInSlot &&
+        currentInSlot !== playerId &&
+        prevSlot &&
+        currentInSlotPlayer?.position === prevSlot.position
+      ) {
+        // Swap automat între doi titulari cu poziții compatibile (fără slot gol)
+        newSlots[prevSlotId] = currentInSlot;
+      } else {
+        newSlots[prevSlotId] = null;
+      }
+    }
+
     Object.keys(newSlots).forEach((sId) => {
-      if (sId !== slotId && newSlots[sId] === playerId) {
+      if (sId !== slotId && sId !== prevSlotId && newSlots[sId] === playerId) {
         newSlots[sId] = null;
       }
     });

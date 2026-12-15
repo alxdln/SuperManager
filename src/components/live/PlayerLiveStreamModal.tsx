@@ -1149,12 +1149,6 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                         : `Rezervă (Intrat ${subInMin}')`
                       : 'Meci programat'}
                   </span>
-                  {isCaptain && (
-                    <>
-                      <span>·</span>
-                      <span className="text-amber-400 font-bold">Căpitan · x2 puncte la finalizarea meciului</span>
-                    </>
-                  )}
                 </div>
               </div>
             </div>
@@ -1177,15 +1171,11 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
               ) : (
                 <>
                   <AnimatedScoreBadge score={totalEarned} prefixPlus={true} suffix="pts" size="lg" />
-                  {isCaptain && isMatchFinished && !isOverdraftPenalized ? (
+                  {isCaptain && isMatchFinished && !isOverdraftPenalized && (
                     <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
                       ({basePoints > 0 ? `+${basePoints}` : basePoints}p × 2 Căpitan)
                     </span>
-                  ) : isCaptain ? (
-                    <span className="text-[9px] text-amber-300 font-mono block mt-0.5">
-                      x2 puncte la finalizarea meciului
-                    </span>
-                  ) : null}
+                  )}
                 </>
               )}
             </div>
