@@ -3,4 +3,5 @@ export const BETA_FEATURES = {
   appleSignInEnabled: false,
   emailChangeEnabled: false,
   unlockLivePlayerDetailsForAll: true,
+  unlockPlayerPhotosForAll: true,
 } as const;

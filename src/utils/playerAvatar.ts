@@ -1,4 +1,5 @@
 import { UserMembership } from '../types/football';
+import { BETA_FEATURES } from '../config/betaFlags';
 
 /**
  * Modern SVG gray silhouette avatar for 'gratuit' membership tier.
@@ -13,7 +14,7 @@ export function getPlayerDisplayAvatar(
   player: { avatar?: string; name?: string },
   membership?: UserMembership
 ): string {
-  if (membership === 'gratuit') {
+  if (membership === 'gratuit' && !BETA_FEATURES.unlockPlayerPhotosForAll) {
     return GRAY_PLACEHOLDER_AVATAR;
   }
   return player.avatar || GRAY_PLACEHOLDER_AVATAR;
