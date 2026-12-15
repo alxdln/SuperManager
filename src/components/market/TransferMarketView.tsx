@@ -220,13 +220,21 @@ export const TransferMarketView: React.FC = () => {
       customBidInputs[itemId] !== undefined
         ? customBidInputs[itemId]
         : (myActiveBid?.amount ?? minBidFloor);
+    const isClauseCapped =
+      !item.isLeagueListing &&
+      typeof item.minAskingPrice === 'number' &&
+      item.minAskingPrice > 0 &&
+      offerAmount > item.minAskingPrice;
+    const effectiveOfferAmount = isClauseCapped
+      ? Math.round(Number(item.minAskingPrice))
+      : offerAmount;
     const player = players.find((p) => p.id === item.playerId);
-    const resultingBudget = user.budget - offerAmount;
+    const resultingBudget = user.budget - effectiveOfferAmount;
 
     // 1. Check max 30% overdraft limit:
     if (resultingBudget < minAllowedBalance) {
       setOverdraftBlockMessage(
-        `Nu poți plasa această ofertă de ${formatCurrency(offerAmount)}!\n\nValoarea lotului tău este de ${formatCurrency(squadTotalValue)}, ceea ce îți permite un sold negativ de maximum 30% (${formatCurrency(minAllowedBalance)}).\n\nCu această ofertă, soldul tău ar ajunge la ${formatCurrency(resultingBudget)}.\n\nVinde fotbaliști din lot pentru a-ți spori bugetul!`
+        `Nu poți plasa această ofertă de ${formatCurrency(effectiveOfferAmount)}!\n\nValoarea lotului tău este de ${formatCurrency(squadTotalValue)}, ceea ce îți permite un sold negativ de maximum 30% (${formatCurrency(minAllowedBalance)}).\n\nCu această ofertă, soldul tău ar ajunge la ${formatCurrency(resultingBudget)}.\n\nVinde fotbaliști din lot pentru a-ți spori bugetul!`
       );
       return;
     }
@@ -236,7 +244,7 @@ export const TransferMarketView: React.FC = () => {
       setOverdraftPrompt({
         itemId,
         playerName: player?.name || 'Jucător',
-        offerAmount,
+        offerAmount: effectiveOfferAmount,
         currentBudget: user.budget,
         resultingBudget,
         maxLimit: minAllowedBalance,

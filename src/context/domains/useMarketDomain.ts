@@ -314,12 +314,21 @@ export function useMarketDomain({
       };
     }
 
-    const resultingBudget = user.budget - offerAmount;
+    const isClauseCapped =
+      !item.isLeagueListing &&
+      typeof item.minAskingPrice === 'number' &&
+      item.minAskingPrice > 0 &&
+      offerAmount >= item.minAskingPrice;
+    const expectedEffectiveAmount = isClauseCapped
+      ? Math.round(Number(item.minAskingPrice))
+      : offerAmount;
+
+    const resultingBudget = user.budget - expectedEffectiveAmount;
     if (resultingBudget < minAllowedBalance) {
       return {
         success: false,
         isOverdraftExceeded: true,
-        requiredAmount: offerAmount,
+        requiredAmount: expectedEffectiveAmount,
         message: `Ai depășit limita maximă de overdraft! Valoarea lotului tău este de ${formatCurrency(squadTotalValue)}, deci poți intra în minus cel mult 30% (${formatCurrency(minAllowedBalance)}). Bugetul tău ar fi devenit ${formatCurrency(resultingBudget)}. Vinde jucători pentru a continua!`,
       };
     }
@@ -338,12 +347,17 @@ export function useMarketDomain({
       });
 
       if (res.clauseTriggered) {
+        const settledAmount =
+          typeof res.effectiveAmount === 'number' && res.effectiveAmount > 0
+            ? res.effectiveAmount
+            : expectedEffectiveAmount;
+
         addNewsArticle({
           title: player.name,
           summary: `Transferat la ${user.teamName} (Clauză)`,
           content: '',
           tag: 'CLAUZĂ ACTIVATĂ',
-          amount: offerAmount,
+          amount: settledAmount,
           playerName: player.name,
           buyerName: user.teamName,
           sellerName: item.sellerName,
@@ -352,7 +366,7 @@ export function useMarketDomain({
 
         addNotification({
           title: '⚡ Clauză Activată! Transfer Finalizat!',
-          message: `Ai oferit ${formatCurrency(offerAmount)} și ai atins suma minimă cerută! ${player.name} s-a transferat instant în echipa ta!`,
+          message: `Clauza de ${formatCurrency(settledAmount)} a fost achitată! ${player.name} s-a transferat instant în echipa ta!`,
           type: 'transfer',
         });
 
@@ -361,7 +375,8 @@ export function useMarketDomain({
         return {
           success: true,
           clauseTriggered: true,
-          message: `Clauză activată! ${player.name} s-a transferat instant la echipa ta pentru ${formatCurrency(offerAmount)}!`,
+          effectiveAmount: settledAmount,
+          message: `Clauză activată! ${player.name} s-a transferat instant la echipa ta pentru ${formatCurrency(settledAmount)}!`,
         };
       }
 

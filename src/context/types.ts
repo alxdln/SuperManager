@@ -90,6 +90,7 @@ export interface FantasyContextType {
     success: boolean;
     message: string;
     clauseTriggered?: boolean;
+    effectiveAmount?: number;
     isOverdraftExceeded?: boolean;
     requiredAmount?: number;
   }>;

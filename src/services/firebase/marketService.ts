@@ -36,6 +36,7 @@ export async function placeMarketOfferServer(params: {
   ok: boolean;
   clauseTriggered: boolean;
   newBudget: number;
+  effectiveAmount?: number;
   listing?: UnifiedMarketItem;
   transaction?: Transaction;
   playerId: string;
@@ -46,6 +47,7 @@ export async function placeMarketOfferServer(params: {
       ok: boolean;
       clauseTriggered: boolean;
       newBudget: number;
+      effectiveAmount?: number;
       listing?: UnifiedMarketItem;
       transaction?: Transaction;
       playerId: string;

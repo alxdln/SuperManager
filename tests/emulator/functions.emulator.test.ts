@@ -7668,6 +7668,197 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(kickNewsDocs.length, 1);
     });
   });
+
+  describe('Plafonare sumă transfer la clauza instant (placeMarketOffer)', () => {
+    it('POZITIV: oferta peste clauză (950.000 € la clauză 700.000 €) se finalizează strict la 700.000 €', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${AUTH_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const tag = `ccap_${Date.now()}`;
+      const pass = 'SuperTest!2026';
+
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+      const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
+      const joinLeagueFn = httpsCallable<any, any>(clientFunctions, 'joinLeagueByCode');
+      const createListingFn = httpsCallable<any, any>(clientFunctions, 'createMarketListing');
+      const placeOfferFn = httpsCallable<any, any>(clientFunctions, 'placeMarketOffer');
+
+      const emailSeller = `${tag}_seller@supermanager.ro`;
+      const sellerCred = await createUserWithEmailAndPassword(clientAuth, emailSeller, pass);
+      const sellerUid = sellerCred.user.uid;
+      await initUserFn({ name: 'Seller Cap', teamName: 'Seller Cap FC' });
+      const lgRes = await createLeagueFn({
+        name: `Liga Clause Cap ${tag}`,
+        startingBudget: 5_000_000,
+        maxSameClubPlayers: 11,
+      });
+      const lgId = lgRes.data.league.id;
+      const lgCode = lgRes.data.league.code;
+
+      const emailBuyer = `${tag}_buyer@supermanager.ro`;
+      const buyerCred = await createUserWithEmailAndPassword(clientAuth, emailBuyer, pass);
+      const buyerUid = buyerCred.user.uid;
+      await initUserFn({ name: 'Buyer Cap', teamName: 'Buyer Cap FC' });
+      await joinLeagueFn({ code: lgCode });
+
+      const buildTeam = (prefix: string) => [
+        { id: `${prefix}_gk`, position: 'GK' as const },
+        { id: `${prefix}_d1`, position: 'DEF' as const },
+        { id: `${prefix}_d2`, position: 'DEF' as const },
+        { id: `${prefix}_d3`, position: 'DEF' as const },
+        { id: `${prefix}_d4`, position: 'DEF' as const },
+        { id: `${prefix}_m1`, position: 'MID' as const },
+        { id: `${prefix}_m2`, position: 'MID' as const },
+        { id: `${prefix}_m3`, position: 'MID' as const },
+        { id: `${prefix}_f1`, position: 'FWD' as const },
+        { id: `${prefix}_f2`, position: 'FWD' as const },
+        { id: `${prefix}_f3`, position: 'FWD' as const },
+      ];
+
+      const sellerTeam = buildTeam(`${tag}_s`);
+      const buyerTeam = buildTeam(`${tag}_b`);
+      const pClauseId = `${tag}_clause_player`;
+
+      await Promise.all([
+        ...sellerTeam.map((p) =>
+          adminDb.collection('all_players').doc(p.id).set({
+            id: p.id,
+            name: p.id,
+            clubId: 'fcsb',
+            position: p.position,
+            marketValue: 500_000,
+            isActive: true,
+          })
+        ),
+        ...buyerTeam.map((p) =>
+          adminDb.collection('all_players').doc(p.id).set({
+            id: p.id,
+            name: p.id,
+            clubId: 'cfr',
+            position: p.position,
+            marketValue: 500_000,
+            isActive: true,
+          })
+        ),
+        adminDb.collection('all_players').doc(pClauseId).set({
+          id: pClauseId,
+          name: 'Jucator Clauza Plafon',
+          clubId: 'farul',
+          position: 'MID',
+          marketValue: 500_000,
+          isActive: true,
+        }),
+      ]);
+
+      await seedManagerSquadWithOwnershipRest({
+        leagueId: lgId,
+        uid: sellerUid,
+        clearLeagueOwnershipFirst: true,
+        formation: '4-3-3',
+        startingSlots: {
+          gk: `${tag}_s_gk`,
+          lb: `${tag}_s_d1`,
+          lcb: `${tag}_s_d2`,
+          rcb: `${tag}_s_d3`,
+          rb: `${tag}_s_d4`,
+          lcm: `${tag}_s_m1`,
+          cm: `${tag}_s_m2`,
+          rcm: `${tag}_s_m3`,
+          lw: `${tag}_s_f1`,
+          st: `${tag}_s_f2`,
+          rw: `${tag}_s_f3`,
+        },
+        benchPlayerIds: [pClauseId],
+        captainPlayerId: `${tag}_s_f2`,
+      });
+
+      await seedManagerSquadWithOwnershipRest({
+        leagueId: lgId,
+        uid: buyerUid,
+        clearLeagueOwnershipFirst: false,
+        formation: '4-3-3',
+        startingSlots: {
+          gk: `${tag}_b_gk`,
+          lb: `${tag}_b_d1`,
+          lcb: `${tag}_b_d2`,
+          rcb: `${tag}_b_d3`,
+          rb: `${tag}_b_d4`,
+          lcm: `${tag}_b_m1`,
+          cm: `${tag}_b_m2`,
+          rcm: `${tag}_b_m3`,
+          lw: `${tag}_b_f1`,
+          st: `${tag}_b_f2`,
+          rw: `${tag}_b_f3`,
+        },
+        benchPlayerIds: [],
+        captainPlayerId: `${tag}_b_f2`,
+      });
+
+      // Manager A listează cu clauză 700.000 €
+      await signInWithEmailAndPassword(clientAuth, emailSeller, pass);
+      const listRes = await createListingFn({
+        playerId: pClauseId,
+        minAskingPrice: 700_000,
+      });
+      assert.equal(listRes.data.ok, true);
+
+      const sellerBeforeBudget = Number((await adminDb.collection('users').doc(sellerUid).get()).data()?.budget || 0);
+      const buyerBeforeBudget = Number((await adminDb.collection('users').doc(buyerUid).get()).data()?.budget || 0);
+
+      // Manager B face ofertă de 950.000 € (peste clauză!) -> se plătește strict 700.000 €
+      await signInWithEmailAndPassword(clientAuth, emailBuyer, pass);
+      const offerRes = await placeOfferFn({
+        itemId: listRes.data.listing.id,
+        offerAmount: 950_000,
+      });
+
+      assert.equal(offerRes.data.ok, true);
+      assert.equal(offerRes.data.clauseTriggered, true);
+      assert.equal(offerRes.data.effectiveAmount, 700_000);
+      assert.equal(offerRes.data.newBudget, buyerBeforeBudget - 700_000);
+      assert.equal(offerRes.data.transaction?.amount, 700_000);
+
+      assert.equal(
+        (await adminDb.collection('users').doc(buyerUid).get()).data()?.budget,
+        buyerBeforeBudget - 700_000
+      );
+      assert.equal(
+        (await adminDb.collection('users').doc(sellerUid).get()).data()?.budget,
+        sellerBeforeBudget + 700_000
+      );
+
+      const ownedSnap = await adminDb
+        .collection('leagues')
+        .doc(lgId)
+        .collection('owned_players')
+        .doc(pClauseId)
+        .get();
+      assert.equal(ownedSnap.data()?.ownerId, buyerUid);
+      assert.equal(ownedSnap.data()?.purchasePrice, 700_000);
+
+      const txSnap = await adminDb
+        .collection('transactions')
+        .where('leagueId', '==', lgId)
+        .where('playerId', '==', pClauseId)
+        .get();
+      const buyTx = txSnap.docs.find((d: any) => d.data().userId === buyerUid && d.data().type === 'buy')?.data();
+      const sellTx = txSnap.docs.find((d: any) => d.data().userId === sellerUid && d.data().type === 'sell')?.data();
+      assert.equal(buyTx?.amount, 700_000);
+      assert.equal(sellTx?.amount, 700_000);
+
+      const newsSnap = await adminDb
+        .collection('league_news')
+        .where('leagueId', '==', lgId)
+        .where('tag', '==', 'CLAUZĂ ACTIVATĂ')
+        .get();
+      assert.equal(newsSnap.size, 1);
+      assert.equal(newsSnap.docs[0].data().amount, 700_000);
+    });
+  });
 });
 
 

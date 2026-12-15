@@ -837,7 +837,9 @@ export const placeMarketOffer = onCall<
     );
 
     if (isClauseMet) {
-      const resultingBudget = buyerBudget - offerAmount;
+      // Suma efectivă a transferului la clauză este strict clauza cerută, chiar dacă oferta depășește clauza
+      const effectiveClauseAmount = Math.round(Number(listing.minAskingPrice));
+      const resultingBudget = buyerBudget - effectiveClauseAmount;
       if (resultingBudget < minAllowedBalance) {
         throw new HttpsError(
           'failed-precondition',
@@ -872,7 +874,7 @@ export const placeMarketOffer = onCall<
                   uid: listing.sellerId,
                   leagueId: listingLeagueId,
                   prevCompletedTransfers: sellerPrevData.completedTransfersCount,
-                  salePrice: offerAmount,
+                  salePrice: effectiveClauseAmount,
                   purchasePrice: currentOwned?.purchasePrice ?? 0,
                   playerId: listing.playerId,
                   playerName,
@@ -936,7 +938,7 @@ export const placeMarketOffer = onCall<
           sellerUserRef,
           {
             id: listing.sellerId,
-            budget: sellerBudget + offerAmount,
+            budget: sellerBudget + effectiveClauseAmount,
             ...(typeof preparedRewards.nextSellerTransfersCount === 'number'
               ? { completedTransfersCount: preparedRewards.nextSellerTransfersCount }
               : {}),
@@ -986,7 +988,7 @@ export const placeMarketOffer = onCall<
           type: 'sell',
           playerId: listing.playerId,
           playerName,
-          amount: offerAmount,
+          amount: effectiveClauseAmount,
           date: 'Azi',
           description: `Clauză achitată de ${buyerTeamName} pentru ${playerName}`,
           createdAt: nowIso,
@@ -1002,7 +1004,7 @@ export const placeMarketOffer = onCall<
         uid,
         'market_clause',
         nowIso,
-        offerAmount
+        effectiveClauseAmount
       );
       preparedRewards.applyRewards(nowIso);
       tx.delete(itemRef);
@@ -1019,9 +1021,9 @@ export const placeMarketOffer = onCall<
         type: 'buy',
         playerId: listing.playerId,
         playerName,
-        amount: offerAmount,
+        amount: effectiveClauseAmount,
         date: 'Azi',
-        description: `Clauză activată (${offerAmount.toLocaleString('ro-RO')} €) de la ${listing.sellerName}`,
+        description: `Clauză activată (${effectiveClauseAmount.toLocaleString('ro-RO')} €) de la ${listing.sellerName}`,
         createdAt: nowIso,
       };
       tx.set(buyerTxRef, buyerTx);
@@ -1037,7 +1039,7 @@ export const placeMarketOffer = onCall<
         title: playerName,
         summary: `${clauseSellerClean} → ${buyerTeamName} (Clauză)`,
         content: '',
-        amount: offerAmount,
+        amount: effectiveClauseAmount,
         playerName,
         sellerName: clauseSellerClean,
         buyerName: buyerTeamName,
@@ -1047,6 +1049,7 @@ export const placeMarketOffer = onCall<
         ok: true,
         clauseTriggered: true,
         newBudget: resultingBudget,
+        effectiveAmount: effectiveClauseAmount,
         transaction: buyerTx,
         playerId: listing.playerId,
       };
