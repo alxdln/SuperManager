@@ -495,8 +495,8 @@ export const LeaderboardView: React.FC = () => {
                     </div>
 
                     {/* Rândul 2: Badge poziție + club în stânga, celelalte 2 metrici secundare în dreapta */}
-                    <div className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2 flex-nowrap">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
                         <span
                           className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md border shrink-0 ${posBadge.bg} ${posBadge.text}`}
                         >
@@ -507,7 +507,7 @@ export const LeaderboardView: React.FC = () => {
                         </span>
                       </div>
 
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0 whitespace-nowrap">
                         {topSortBy === 'value' ? (
                           <>
                             {p.pointsTotal} pts · Med {avgVal.toFixed(1)}
