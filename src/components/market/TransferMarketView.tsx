@@ -16,7 +16,6 @@ import {
   Zap,
   Check,
   X,
-  RotateCcw,
   History,
   TrendingUp,
   Shield,
@@ -358,51 +357,25 @@ export const TransferMarketView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-4 pb-20">
-      {/* Top Budget Header Card */}
-      <div className="p-4 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/80 rounded-3xl shadow-xl flex items-center justify-between">
-        <div>
-          <span className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider block">
-            Buget Disponibil
+      {/* Top Budget Header Card (full-width, fără buton Scoate la Vânzare) */}
+      <div className="w-full p-4 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/80 rounded-3xl shadow-xl">
+        <span className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider block">
+          Buget Disponibil
+        </span>
+        <span className="text-2xl font-black font-mono text-emerald-400 mt-0.5 block tracking-tight">
+          {formatFullCurrency(user.budget)}
+        </span>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-[11px] text-slate-400">
+          <span>
+            Lot: <b className="text-white font-mono">{squadCount}/16</b> jucători
           </span>
-          <span className="text-2xl font-black font-mono text-emerald-400 mt-0.5 block tracking-tight">
-            {formatFullCurrency(user.budget)}
+          <span>·</span>
+          <span className={gkCount >= 1 ? 'text-emerald-400' : 'text-rose-400 font-bold'}>
+            {gkCount} {gkCount === 1 ? 'portar' : 'portari'}
           </span>
-          <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
-            <span>
-              Lot: <b className="text-white font-mono">{squadCount}/16</b> jucători
-            </span>
-            <span>·</span>
-            <span className={gkCount >= 1 ? 'text-emerald-400' : 'text-rose-400 font-bold'}>
-              {gkCount} {gkCount === 1 ? 'portar' : 'portari'}
-            </span>
-            <span>·</span>
-            <span className="text-emerald-300 font-medium">Fereastră Non-Stop</span>
-          </div>
+          <span>·</span>
+          <span className="text-emerald-300 font-medium">Fereastră Non-Stop</span>
         </div>
-
-        <button
-          onClick={() => {
-            if (squadCount <= 11) {
-              setActionMessage({
-                text: 'Lot minim atins! Lotul tău nu poate scădea sub 11 jucători conform regulamentului.',
-                type: 'error',
-              });
-              return;
-            }
-            if (myPlayers.length === 0) {
-              setActionMessage({ text: 'Nu ai jucători disponibili de vânzare!', type: 'error' });
-              return;
-            }
-            const first = myPlayers[0];
-            setSellingPlayerId(first.id);
-            setMinAskingPrice(Math.round(first.marketValue * 1.25));
-            setShowCreateListingModal(true);
-          }}
-          className="flex items-center gap-1.5 py-2.5 px-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all shrink-0 active:scale-95"
-        >
-          <Tag className="w-4 h-4" />
-          <span>Scoate la Vânzare</span>
-        </button>
       </div>
 
       {/* Main Top Navigation Tabs: Cumpără vs Vinde vs Shortlist */}
@@ -840,17 +813,6 @@ export const TransferMarketView: React.FC = () => {
       {/* ========================================================================= */}
       {activeMainTab === 'sell' && (
         <div className="space-y-4">
-          {/* Rules Banner for Selling */}
-          <div className="p-3.5 bg-gradient-to-r from-indigo-950/50 via-slate-900 to-slate-900 border border-indigo-700/60 rounded-3xl text-xs text-slate-300 space-y-1">
-            <span className="font-bold text-white block flex items-center gap-1.5">
-              <Tag className="w-4 h-4 text-indigo-400" />
-              <span>Reguli Listare &amp; Vânzare Jucători</span>
-            </span>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Jucătorul listat rămâne pe piață până îl scoți de pe piață. Fiecare fotbalist primește automat oferta garantată de la ligă. Poți accepta sau refuza oricând ofertele primite de la manageri.
-            </p>
-          </div>
-
           {/* Section 1: Jucătorii tăi listați pe piață */}
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1">
@@ -898,43 +860,82 @@ export const TransferMarketView: React.FC = () => {
                   const club = resolveClub(player.clubId);
                   const badge = getPositionBadge(player.position);
                   const offers = item.receivedOffers || [];
+                  const matchesCount =
+                    typeof player.matchesPlayed === 'number'
+                      ? player.matchesPlayed
+                      : player.stats?.matches ?? 0;
+                  const totalPoints = typeof player.pointsTotal === 'number' ? player.pointsTotal : 0;
+                  const avgPoints = matchesCount > 0 ? (totalPoints / matchesCount).toFixed(1) : '0.0';
 
                   return (
                     <div
                       key={item.id}
                       className="p-4 bg-slate-900 border-2 border-indigo-700/60 rounded-3xl space-y-3 shadow-xl"
                     >
-                      {/* Top Player Info */}
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                        <div className="flex items-center gap-3 min-w-0">
+                      {/* Top Header Bar cu buton compact X Scoate de pe piață în colțul dreapta sus */}
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80">
+                        <span className="text-xs font-bold text-indigo-300 truncate">
+                          Listat de tine
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDelistPlayer(item.id)}
+                          className="w-8 h-8 rounded-full bg-slate-800/90 hover:bg-rose-500/20 hover:text-rose-400 text-slate-300 border border-slate-700 flex items-center justify-center transition-colors shrink-0 active:scale-95"
+                          title="Scoate de pe piață"
+                          aria-label="Scoate de pe piață"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {/* Player Preview Showcase: același design ca în tab-ul Cumpără */}
+                      <div
+                        onClick={() => setSelectedPlayerForDetail(player)}
+                        className="flex items-center gap-3.5 text-left p-3 rounded-2xl bg-slate-950/40 border border-slate-800/80 cursor-pointer group hover:border-emerald-500/40 transition-all"
+                      >
+                        {/* 30% Width Square Photo */}
+                        <div className="w-[30%] max-w-[120px] shrink-0 aspect-square rounded-2xl overflow-hidden border-2 border-slate-700 shadow-md bg-slate-950 group-hover:scale-[1.03] transition-transform">
                           <img
                             src={getPlayerDisplayAvatar(player, user.membership)}
                             alt={player.name}
-                            className="w-12 h-12 rounded-2xl object-cover border-2 border-indigo-500 bg-slate-950 shrink-0"
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(player.name)}&background=0f172a&color=05df72&bold=true`;
+                            }}
                           />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${badge.bg} ${badge.text}`}>
+                        </div>
+
+                        {/* Details */}
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <div>
+                            <h4 className="text-base font-extrabold uppercase tracking-tight text-white truncate group-hover:text-emerald-400 transition-colors">
+                              {player.name}
+                            </h4>
+                            <div className="flex items-center gap-2 flex-wrap mt-1">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md font-black uppercase tracking-wider text-[10px] border shrink-0 ${badge.bg} ${badge.text}`}
+                              >
                                 {badge.label}
                               </span>
-                              <span className="text-xs text-slate-400 truncate">{club?.name}</span>
+                              <span className="text-xs text-slate-300 font-semibold truncate">
+                                {club?.name}
+                              </span>
                             </div>
-                            <h4 className="text-sm font-bold text-white truncate mt-0.5">{player.name}</h4>
-                            <span className="text-[11px] text-slate-400 font-mono">
-                              Cotă oficială: {formatCurrency(player.marketValue)}
+                          </div>
+
+                          <div className="flex flex-col gap-1 items-start text-xs sm:text-[13px] font-mono font-bold pt-0.5">
+                            <span className="text-emerald-400">
+                              Cotă: {formatCurrency(player.marketValue)}
+                            </span>
+                            <span className="text-sky-300">
+                              Medie: {avgPoints} pts
+                            </span>
+                            <span className="text-amber-400">
+                              Puncte: {totalPoints} pts
                             </span>
                           </div>
                         </div>
-
-                        {/* Button: Scoate de pe piață */}
-                        <button
-                          onClick={() => handleDelistPlayer(item.id)}
-                          className="flex items-center gap-1 py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-300 transition-colors shrink-0"
-                          title="Retrage jucătorul înapoi în lot"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Scoate de pe piață</span>
-                        </button>
                       </div>
 
                       {/* Main Dual KPI: Oferta Curentă & Clauză Minimă Cerută */}
@@ -945,9 +946,6 @@ export const TransferMarketView: React.FC = () => {
                           </span>
                           <span className="text-base font-black font-mono text-amber-400 block mt-0.5">
                             {formatFullCurrency(item.currentBid)}
-                          </span>
-                          <span className="text-[10px] text-slate-400 block mt-0.5">
-                            Garanție ligă: {formatCurrency(item.leagueBaseOffer)}
                           </span>
                         </div>
 
@@ -964,13 +962,10 @@ export const TransferMarketView: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Offers List Received with Accept & Refuse Buttons */}
+                      {/* Offers List Received with Compact Icon-Only Accept & Refuse Buttons */}
                       <div className="space-y-2 pt-1">
                         <div className="flex items-center justify-between text-xs text-slate-300 font-bold">
                           <span>Oferte Primite ({offers.length}):</span>
-                          <span className="text-[10px] text-slate-400 font-normal">
-                            Alege oferta pe care vrei să o accepți
-                          </span>
                         </div>
 
                         {offers.length === 0 ? (
@@ -979,51 +974,66 @@ export const TransferMarketView: React.FC = () => {
                           </div>
                         ) : (
                           <div className="space-y-1.5">
-                            {offers.map((offer) => (
-                              <div
-                                key={offer.id}
-                                className="flex items-center justify-between p-2.5 bg-slate-800/60 border border-slate-700/60 rounded-2xl text-xs"
-                              >
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-mono font-bold text-amber-400 text-sm">
-                                      {formatFullCurrency(offer.amount)}
-                                    </span>
-                                    {!item.isLeagueListing &&
-                                      item.minAskingPrice !== null &&
-                                      offer.amount >= item.minAskingPrice && (
-                                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold text-[9px]">
-                                        Clauză depășită!
+                            {offers.map((offer) => {
+                              const isLeagueOffer =
+                                offer.bidderId === 'superliga_lpf' || offer.id === 'superliga_lpf';
+                              return (
+                                <div
+                                  key={offer.id}
+                                  className="flex items-center justify-between gap-2 p-2.5 bg-slate-800/60 border border-slate-700/60 rounded-2xl text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-mono font-bold text-amber-400 text-sm">
+                                        {formatFullCurrency(offer.amount)}
                                       </span>
-                                    )}
+                                      {!item.isLeagueListing &&
+                                        item.minAskingPrice !== null &&
+                                        offer.amount >= item.minAskingPrice && (
+                                        <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold text-[9px]">
+                                          Clauză depășită!
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
+                                      {offer.bidderName || 'Ofertă primită de la manager'} · {offer.time}
+                                    </span>
                                   </div>
-                                  <span className="text-[10px] text-slate-400 block mt-0.5">
-                                    {offer.bidderName || 'Ofertă primită de la manager'} · {offer.time}
-                                  </span>
-                                </div>
 
-                                {/* Right Side: Accept & Refuse Buttons */}
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <button
-                                    onClick={() => handleAcceptOffer(item.id, offer.id)}
-                                    className="py-1.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md shadow-emerald-500/20 transition-all flex items-center gap-1 active:scale-95"
-                                  >
-                                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                    <span>Acceptă</span>
-                                  </button>
-
-                                  {offer.bidderId !== 'superliga_lpf' && (
+                                  {/* Right Side: Compact Icon-Only Accept (✓) & Refuse (✕) */}
+                                  <div className="flex items-center gap-1.5 shrink-0">
                                     <button
-                                      onClick={() => handleRefuseOffer(item.id, offer.id)}
-                                      className="py-1.5 px-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-xs font-semibold transition-colors flex items-center gap-1 active:scale-95"
+                                      type="button"
+                                      onClick={() => handleAcceptOffer(item.id, offer.id)}
+                                      className="w-9 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-md shadow-emerald-500/20 transition-all active:scale-95"
+                                      title="Acceptă oferta"
+                                      aria-label="Acceptă oferta"
                                     >
-                                      <X className="w-3.5 h-3.5" />
-                                      <span>Refuză</span>
+                                      <Check className="w-4 h-4 stroke-[3]" />
                                     </button>
-                                  )}
+
+                                    <button
+                                      type="button"
+                                      disabled={isLeagueOffer}
+                                      onClick={() => {
+                                        if (!isLeagueOffer) {
+                                          void handleRefuseOffer(item.id, offer.id);
+                                        }
+                                      }}
+                                      className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors ${
+                                        isLeagueOffer
+                                          ? 'bg-slate-800/60 text-slate-600 border-slate-700/50 cursor-not-allowed opacity-60'
+                                          : 'bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 border-rose-500/40 active:scale-95'
+                                      }`}
+                                      title={isLeagueOffer ? 'Oferta ligii este garantată' : 'Respinge oferta'}
+                                      aria-label={isLeagueOffer ? 'Oferta ligii este garantată' : 'Respinge oferta'}
+                                    >
+                                      <X className="w-4 h-4 stroke-[2.5]" />
+                                    </button>
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>
