@@ -7128,6 +7128,111 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(secondCall.alreadyAwarded, true);
     });
 
+    it('Final de etapa 05:00 RO: la 04:55 EET NU acorda si NU pune lock, la 05:05 EET acorda o singura data', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const rewardsMod: any = await import(new URL('../../functions/lib/rewards.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+      const { awardGameweekRewardsIfComplete } = rewardsMod;
+
+      const gw = 40;
+      const tag = `gw0500_${Date.now()}`;
+      const lg1 = `${tag}_lg1`;
+      const uWin = `${tag}_uWin`;
+      const uMvp = `${tag}_uMvp`;
+      const mvpPid = `${tag}_mvp`;
+
+      const monday2000Eet = Date.UTC(2026, 11, 14, 18, 0, 0); // Luni 20:00 EET
+      const tuesday0455Eet = Date.UTC(2026, 11, 15, 2, 55, 0); // Marti 04:55 EET
+      const tuesday0505Eet = Date.UTC(2026, 11, 15, 3, 5, 0); // Marti 05:05 EET
+
+      await adminDb.collection('gameweek_rewards_awarded').doc(`gw_${gw}`).delete();
+      await adminDb.collection('live_matches').doc('superliga_overview').set({
+        currentRound: gw,
+        fixtures: [
+          {
+            id: `${tag}_f1`,
+            round: gw,
+            isFinished: true,
+            isPostponed: false,
+            kickoffTimestamp: monday2000Eet,
+          },
+        ],
+      });
+      await adminDb.collection('finalized_matches').doc(`${tag}_f1`).set({
+        fixtureId: `${tag}_f1`,
+        gameweek: gw,
+        status: 'FINALIZED',
+      });
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(uWin)
+        .set({ userId: uWin, leagueId: lg1, gameweek: gw, pointsMatchday: 110, isOverdraftPenalized: false });
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(uMvp)
+        .set({ userId: uMvp, leagueId: lg1, gameweek: gw, pointsMatchday: 90, isOverdraftPenalized: false });
+      await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('player_scores')
+        .doc(mvpPid)
+        .set({ playerId: mvpPid, playerName: 'MVP 05:00', points: 88 });
+      await adminDb
+        .collection('gameweek_lineups')
+        .doc(`gw_${gw}`)
+        .collection('lineups')
+        .doc(uMvp)
+        .set({ userId: uMvp, leagueId: lg1, startingSlots: { st: mvpPid } });
+
+      // La 04:55 EET -> blocat de fereastra 05:00 RO (fara lock si fara reward-uri)
+      const before0500 = await awardGameweekRewardsIfComplete({
+        gameweek: gw,
+        firestore: adminDb,
+        nowMs: tuesday0455Eet,
+      });
+      assert.equal(before0500.awarded, false);
+      assert.equal(before0500.reason, 'waiting_for_0500_ro');
+      assert.equal((await adminDb.collection('gameweek_rewards_awarded').doc(`gw_${gw}`).get()).exists, false);
+      assert.equal(
+        (await adminDb.collection('user_rewards').doc(`gw_winner_${lg1}_gw_${gw}_${uWin}`).get()).exists,
+        false
+      );
+
+      // La 05:05 EET -> acorda ambele reward-uri si pune lock-ul o singura data
+      const after0500 = await awardGameweekRewardsIfComplete({
+        gameweek: gw,
+        firestore: adminDb,
+        nowMs: tuesday0505Eet,
+      });
+      assert.equal(after0500.awarded, true);
+      assert.equal(after0500.createdCount, 2);
+      assert.equal((await adminDb.collection('gameweek_rewards_awarded').doc(`gw_${gw}`).get()).exists, true);
+      assert.equal(
+        (await adminDb.collection('user_rewards').doc(`gw_winner_${lg1}_gw_${gw}_${uWin}`).get()).data()?.amount,
+        100_000
+      );
+      assert.equal(
+        (await adminDb.collection('user_rewards').doc(`gw_mvp_${lg1}_gw_${gw}_${uMvp}`).get()).data()?.amount,
+        25_000
+      );
+
+      // Apel dublu la 05:10 -> idempotent
+      const repeatAfter = await awardGameweekRewardsIfComplete({
+        gameweek: gw,
+        firestore: adminDb,
+        nowMs: tuesday0505Eet + 5 * 60_000,
+      });
+      assert.equal(repeatAfter.awarded, false);
+      assert.equal(repeatAfter.alreadyAwarded, true);
+    });
+
     it('Milestone Transferuri (25 -> 100k) si Profit Vanzare (100/200/300/500/1000%, o singura data per prag)', async () => {
       process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
       process.env.GCLOUD_PROJECT = PROJECT_ID;

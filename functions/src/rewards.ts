@@ -1,6 +1,7 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getRoundCloseTimestampMs } from './sportmonksScoring.js';
 
 const db = () => getFirestore();
 
@@ -468,13 +469,17 @@ export async function prepareMarketTransferRewardsInTx(
 }
 
 /**
- * Verifică dacă toate meciurile ne-amânate ale etapei `gameweek` din `superliga_overview` sunt `FINALIZED`.
- * Dacă etapa e completă și `gameweek_rewards_awarded/gw_{gameweek}` nu există, acordă atomic
- * reward-urile de Câștigător Etapă (+100.000€ per ligă) și Jucătorul Etapei (+25.000€ per ligă).
+ * Verifică dacă toate meciurile ne-amânate ale etapei `gameweek` sunt `FINALIZED` și dacă a sosit
+ * ora `05:00 Europe/Bucharest` din ziua următoare ultimului meci.
+ * Dacă etapa e completă, fereastra `05:00` este atinsă și `gameweek_rewards_awarded/gw_{gameweek}`
+ * nu există, acordă atomic reward-urile de Câștigător Etapă (+100.000€) și Jucătorul Etapei (+25.000€).
  */
 export async function awardGameweekRewardsIfComplete(params: {
   gameweek: number;
   firestore?: FirebaseFirestore.Firestore;
+  roundFixtures?: any[];
+  nowMs?: number;
+  skipTimeWindowCheck?: boolean;
 }): Promise<{
   awarded: boolean;
   alreadyAwarded?: boolean;
@@ -493,23 +498,35 @@ export async function awardGameweekRewardsIfComplete(params: {
     return { awarded: false, alreadyAwarded: true, createdCount: 0 };
   }
 
-  const overviewSnap = await firestore.collection('live_matches').doc('superliga_overview').get();
-  if (!overviewSnap.exists) {
-    return { awarded: false, createdCount: 0, reason: 'no-overview' };
-  }
-
-  const overview = overviewSnap.data() || {};
-  const overviewRound = Number(overview.currentRound) || 0;
-  const allFixtures: any[] = Array.isArray(overview.fixtures) ? overview.fixtures : [];
-
-  const roundFixtures = allFixtures.filter((f) => {
-    if (!f) return false;
-    const fRound = Number(f.round);
-    if (Number.isFinite(fRound) && fRound > 0) {
-      return fRound === gameweek;
+  let roundFixtures: any[] = [];
+  if (Array.isArray(params.roundFixtures) && params.roundFixtures.length > 0) {
+    roundFixtures = params.roundFixtures.filter((f) => {
+      if (!f) return false;
+      const fRound = Number(f.round);
+      if (Number.isFinite(fRound) && fRound > 0) {
+        return fRound === gameweek;
+      }
+      return true;
+    });
+  } else {
+    const overviewSnap = await firestore.collection('live_matches').doc('superliga_overview').get();
+    if (!overviewSnap.exists) {
+      return { awarded: false, createdCount: 0, reason: 'no-overview' };
     }
-    return overviewRound === gameweek;
-  });
+
+    const overview = overviewSnap.data() || {};
+    const overviewRound = Number(overview.currentRound) || 0;
+    const allFixtures: any[] = Array.isArray(overview.fixtures) ? overview.fixtures : [];
+
+    roundFixtures = allFixtures.filter((f) => {
+      if (!f) return false;
+      const fRound = Number(f.round);
+      if (Number.isFinite(fRound) && fRound > 0) {
+        return fRound === gameweek;
+      }
+      return overviewRound === gameweek;
+    });
+  }
 
   const activeFixtures = roundFixtures.filter(
     (f) => !f.isPostponed && !f._isCancelledOrPostponed
@@ -535,6 +552,12 @@ export async function awardGameweekRewardsIfComplete(params: {
 
   if (fixtureFinalChecks.some((ok) => !ok)) {
     return { awarded: false, createdCount: 0, reason: 'round-incomplete' };
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const closeAtMs = getRoundCloseTimestampMs(activeFixtures);
+  if (!params.skipTimeWindowCheck && closeAtMs !== null && nowMs < closeAtMs) {
+    return { awarded: false, createdCount: 0, reason: 'waiting_for_0500_ro' };
   }
 
   const [scoresSnap, playerScoresSnap, lineupsSnap] = await Promise.all([

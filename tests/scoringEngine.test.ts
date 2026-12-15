@@ -18,6 +18,7 @@ import {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
   computeTeamGoalsOnPitch,
+  getRoundCloseTimestampMs,
   shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   SPORTMONKS_OWN_GOAL_TYPE_ID as SERVER_OWN_GOAL_TYPE_ID,
@@ -709,70 +710,91 @@ describe('SuperManager Scoring Engine Tests', () => {
     });
   });
 
-  describe('shouldKeepRoundActive (Round Transition Guard + 18h Grace)', () => {
+  describe('shouldKeepRoundActive & getRoundCloseTimestampMs (05:00 Europe/Bucharest)', () => {
     const HOUR_MS = 60 * 60 * 1000;
-    const nowMs = Date.UTC(2026, 11, 14, 18, 0, 0);
+    const monday2000Eet = Date.UTC(2026, 11, 14, 18, 0, 0); // Luni 20:00 EET (UTC+2)
+    const monday2330Eet = Date.UTC(2026, 11, 14, 21, 30, 0); // Luni 23:30 EET
+    const tuesday0459Eet = Date.UTC(2026, 11, 15, 2, 59, 0); // Marti 04:59 EET
+    const tuesday0500Eet = Date.UTC(2026, 11, 15, 3, 0, 0); // Marti 05:00 EET
 
     it('keeps Round 19 active when 6 matches are FT, 1 is postponed (POSTP), and 1 is scheduled Monday evening (NS)', () => {
+      const checkNow = Date.UTC(2026, 11, 14, 16, 0, 0); // Luni 18:00 EET
       const fixtures = [
         ...Array.from({ length: 6 }, (_, i) => ({
           isFinished: true,
           isLive: false,
           _isCancelledOrPostponed: false,
-          kickoffTimestamp: nowMs - (48 - i * 4) * HOUR_MS,
+          kickoffTimestamp: checkNow - (48 - i * 4) * HOUR_MS,
         })),
         {
           isFinished: false,
           isLive: false,
           _isCancelledOrPostponed: true, // Arges vs Craiova amanat
-          kickoffTimestamp: nowMs - 24 * HOUR_MS,
+          kickoffTimestamp: checkNow - 24 * HOUR_MS,
         },
         {
           isFinished: false,
           isLive: false,
-          _isCancelledOrPostponed: false, // Otelul vs Petrolul luni seara
-          kickoffTimestamp: nowMs + 2 * HOUR_MS,
+          _isCancelledOrPostponed: false, // Otelul vs Petrolul luni 20:00 EET
+          kickoffTimestamp: monday2000Eet,
         },
       ];
-      assert.equal(shouldKeepRoundActive(fixtures, nowMs), true);
+      assert.equal(shouldKeepRoundActive(fixtures, checkNow), true);
     });
 
-    it('keeps Round 19 active within 18h grace window after the last active match ended (3h ago)', () => {
+    it('keeps Round 19 active on Monday 23:30 EET and Tuesday 04:59 EET after Monday 20:00 EET kickoff', () => {
+      const fixtures = [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          isFinished: true,
+          isLive: false,
+          _isCancelledOrPostponed: false,
+          kickoffTimestamp: monday2000Eet - (24 + i * 3) * HOUR_MS,
+        })),
+        {
+          isFinished: true,
+          isLive: false,
+          _isCancelledOrPostponed: false,
+          kickoffTimestamp: monday2000Eet,
+        },
+        {
+          isFinished: false,
+          isLive: false,
+          isPostponed: true,
+          kickoffTimestamp: monday2000Eet + 24 * HOUR_MS,
+        },
+      ];
+
+      assert.equal(getRoundCloseTimestampMs(fixtures), tuesday0500Eet);
+      assert.equal(shouldKeepRoundActive(fixtures, monday2330Eet), true);
+      assert.equal(shouldKeepRoundActive(fixtures, tuesday0459Eet), true);
+    });
+
+    it('closes Round 19 and advances to Round 20 at Tuesday 05:00 EET, ignoring postponed matches', () => {
       const fixtures = [
         ...Array.from({ length: 7 }, (_, i) => ({
           isFinished: true,
           isLive: false,
           _isCancelledOrPostponed: false,
-          // Ultimul meci a inceput acum 5h (s-a terminat acum ~3h)
-          kickoffTimestamp: nowMs - (i === 6 ? 5 : 24 + i) * HOUR_MS,
+          kickoffTimestamp: i === 6 ? monday2000Eet : monday2000Eet - (12 + i * 3) * HOUR_MS,
         })),
         {
           isFinished: false,
           isLive: false,
-          isPostponed: true, // amanat
-          kickoffTimestamp: nowMs - 24 * HOUR_MS,
+          _isCancelledOrPostponed: true, // POSTP nu blocheaza inchiderea la 05:00
+          kickoffTimestamp: monday2000Eet + 48 * HOUR_MS,
         },
       ];
-      assert.equal(shouldKeepRoundActive(fixtures, nowMs), true);
+
+      assert.equal(shouldKeepRoundActive(fixtures, tuesday0500Eet), false);
     });
 
-    it('advances cleanly to Round 20 after 18h grace window passed (last match ended 24h ago), ignoring postponed matches', () => {
-      const fixtures = [
-        ...Array.from({ length: 7 }, (_, i) => ({
-          isFinished: true,
-          isLive: false,
-          _isCancelledOrPostponed: false,
-          // Ultimul meci a inceput acum 26h (s-a terminat acum ~24h > 18h)
-          kickoffTimestamp: nowMs - (26 + i * 3) * HOUR_MS,
-        })),
-        {
-          isFinished: false,
-          isLive: false,
-          _isCancelledOrPostponed: true, // POSTP nu blocheaza etapa 20
-          kickoffTimestamp: nowMs - 24 * HOUR_MS,
-        },
-      ];
-      assert.equal(shouldKeepRoundActive(fixtures, nowMs), false);
+    it('handles EEST (+03:00) summer time accurately for 05:00 Europe/Bucharest', () => {
+      const summerSunday2100Eest = Date.UTC(2026, 7, 9, 18, 0, 0); // Duminica 21:00 EEST
+      const summerMonday0500Eest = Date.UTC(2026, 7, 10, 2, 0, 0); // Luni 05:00 EEST
+      assert.equal(
+        getRoundCloseTimestampMs([{ kickoffTimestamp: summerSunday2100Eest }]),
+        summerMonday0500Eest
+      );
     });
   });
 

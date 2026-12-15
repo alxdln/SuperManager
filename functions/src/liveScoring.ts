@@ -17,6 +17,7 @@ import {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
   computeTeamGoalsOnPitch,
+  getRoundCloseTimestampMs,
   shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
@@ -34,6 +35,7 @@ export {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
   computeTeamGoalsOnPitch,
+  getRoundCloseTimestampMs,
   shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
@@ -1078,11 +1080,26 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
   if (candidateIdx > 0) {
     const prevRound = sortedRounds[candidateIdx - 1];
     const prevFixtures = await fetchRoundFixtures(prevRound);
+    const prevRoundNumber = parseInt(String(prevRound.name || ''), 10) || 1;
     if (shouldKeepRoundActive(prevFixtures, nowMs)) {
       activeRound = prevRound;
-      displayRoundNumber = parseInt(String(prevRound.name || ''), 10) || 1;
+      displayRoundNumber = prevRoundNumber;
       displayFixtures = prevFixtures;
     } else {
+      // Garantăm acordarea reward-urilor etapei anterioare ÎNAINTE să suprascriem superliga_overview pe etapa nouă
+      try {
+        await awardGameweekRewardsIfComplete({
+          gameweek: prevRoundNumber,
+          firestore,
+          roundFixtures: prevFixtures,
+          nowMs,
+        });
+      } catch (rewErr) {
+        logger.warn('fetchAndSaveSuperligaOverview: eroare non-fatală la reward-urile etapei anterioare:', {
+          gameweek: prevRoundNumber,
+          error: rewErr instanceof Error ? rewErr.message : String(rewErr),
+        });
+      }
       displayFixtures = activeRound ? await fetchRoundFixtures(activeRound) : [];
     }
   } else {
@@ -1115,6 +1132,21 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
         null;
 
       if (!shouldKeepRoundActive(displayFixtures, nowMs)) {
+        if (displayRoundNumber && displayRoundNumber > 0) {
+          try {
+            await awardGameweekRewardsIfComplete({
+              gameweek: displayRoundNumber,
+              firestore,
+              roundFixtures: displayFixtures,
+              nowMs,
+            });
+          } catch (rewErr) {
+            logger.warn('fetchAndSaveSuperligaOverview: eroare non-fatală la reward-urile etapei curente:', {
+              gameweek: displayRoundNumber,
+              error: rewErr instanceof Error ? rewErr.message : String(rewErr),
+            });
+          }
+        }
         displayRoundNumber =
           parseInt(String(nextRound.name || ''), 10) ||
           (displayRoundNumber ? displayRoundNumber + 1 : 1);
@@ -2781,7 +2813,7 @@ export async function runAutoFinalizeEligibleMatches(options?: {
   }
   for (const gw of gameweeksToCheckRewards) {
     try {
-      await awardGameweekRewardsIfComplete({ gameweek: gw, firestore });
+      await awardGameweekRewardsIfComplete({ gameweek: gw, firestore, nowMs });
     } catch (rewErr) {
       logger.warn('auto-finalize: eroare non-fatală la acordarea reward-urilor etapei:', {
         gameweek: gw,
@@ -2847,6 +2879,16 @@ export const scheduledLiveScoresSync = onSchedule(
       }
 
       try {
+        const autoRes = await runAutoFinalizeEligibleMatches({
+          nowMs: Date.now(),
+          firestore,
+        });
+        logger.info('scheduledLiveScoresSync auto-finalize rezultat', autoRes);
+      } catch (autoErr: any) {
+        logger.error('Eroare la runAutoFinalizeEligibleMatches:', autoErr?.message || autoErr);
+      }
+
+      try {
         const nowMs = Date.now();
         const overviewSnap = await firestore.collection('live_matches').doc('superliga_overview').get();
         const overviewData = overviewSnap.exists ? overviewSnap.data() || {} : null;
@@ -2862,26 +2904,20 @@ export const scheduledLiveScoresSync = onSchedule(
           return kickoffMs > 0 && kickoffMs <= nowMs && nowMs - kickoffMs <= 4 * 60 * 60 * 1000;
         });
 
+        const overviewCloseAtMs = getRoundCloseTimestampMs(overviewFixtures);
+        const justCrossedRoundClose =
+          overviewCloseAtMs !== null && nowMs >= overviewCloseAtMs && lastUpdatedMs < overviewCloseAtMs;
+
         const overviewIntervalMs =
           liveMatches.length > 0 || hasRecentUnfinishedMatch
             ? 5 * 60 * 1000
             : 15 * 60 * 1000;
 
-        if (!overviewSnap.exists || nowMs - lastUpdatedMs >= overviewIntervalMs) {
+        if (!overviewSnap.exists || justCrossedRoundClose || nowMs - lastUpdatedMs >= overviewIntervalMs) {
           await fetchAndSaveSuperligaOverview(token);
         }
       } catch (overviewErr: any) {
         logger.warn('Eroare la actualizarea superliga_overview din cron:', overviewErr?.message || overviewErr);
-      }
-
-      try {
-        const autoRes = await runAutoFinalizeEligibleMatches({
-          nowMs: Date.now(),
-          firestore,
-        });
-        logger.info('scheduledLiveScoresSync auto-finalize rezultat', autoRes);
-      } catch (autoErr: any) {
-        logger.error('Eroare la runAutoFinalizeEligibleMatches:', autoErr?.message || autoErr);
       }
 
       logger.info('scheduledLiveScoresSync finalizat cu succes', result);

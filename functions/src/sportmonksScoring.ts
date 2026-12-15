@@ -625,6 +625,69 @@ export function computeTeamGoalsOnPitch(
   };
 }
 
+function getBucharestOffsetMs(utcMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Bucharest',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(utcMs));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
+  let hour = get('hour');
+  if (hour === 24) hour = 0;
+  const asUtc = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    hour,
+    get('minute'),
+    get('second')
+  );
+  return asUtc - utcMs;
+}
+
+/**
+ * Calculează timestamp-ul exact al orei `05:00:00 Europe/Bucharest` din ziua calendaristică
+ * următoare ultimului meci ne-amânat al etapei (gestionând corect EET +02:00 / EEST +03:00).
+ */
+export function getRoundCloseTimestampMs(
+  fixtures: Array<{
+    _isCancelledOrPostponed?: boolean;
+    isPostponed?: boolean;
+    kickoffTimestamp?: number;
+  }>
+): number | null {
+  if (!Array.isArray(fixtures) || fixtures.length === 0) return null;
+
+  const activeFixtures = fixtures.filter(
+    (f) => !f?._isCancelledOrPostponed && !f?.isPostponed
+  );
+  if (activeFixtures.length === 0) return null;
+
+  const lastKickoffMs = Math.max(
+    ...activeFixtures.map((f) => Number(f?.kickoffTimestamp) || 0)
+  );
+  if (lastKickoffMs <= 0) return null;
+
+  const dateStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Bucharest',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(lastKickoffMs));
+  const [year, month, day] = dateStr.split('-').map(Number);
+  if (!year || !month || !day) return null;
+
+  const targetLocalAsUtc = Date.UTC(year, month - 1, day + 1, 5, 0, 0);
+  let estimate = targetLocalAsUtc - getBucharestOffsetMs(targetLocalAsUtc - 2 * 60 * 60 * 1000);
+  estimate = targetLocalAsUtc - getBucharestOffsetMs(estimate);
+  return estimate;
+}
+
 export function shouldKeepRoundActive(
   fixtures: Array<{
     isFinished?: boolean;
@@ -633,8 +696,7 @@ export function shouldKeepRoundActive(
     isPostponed?: boolean;
     kickoffTimestamp?: number;
   }>,
-  nowMs: number = Date.now(),
-  postRoundGraceMs: number = 18 * 60 * 60 * 1000
+  nowMs: number = Date.now()
 ): boolean {
   if (!Array.isArray(fixtures) || fixtures.length === 0) return false;
 
@@ -645,11 +707,8 @@ export function shouldKeepRoundActive(
   if (activeFixtures.some((f) => Boolean(f?.isLive))) return true;
   if (activeFixtures.some((f) => !f?.isFinished)) return true;
 
-  const lastKickoffMs = Math.max(
-    ...activeFixtures.map((f) => Number(f?.kickoffTimestamp) || 0)
-  );
-  const lastMatchEndMs = lastKickoffMs + 2 * 60 * 60 * 1000;
-  if (lastKickoffMs > 0 && nowMs < lastMatchEndMs + postRoundGraceMs) {
+  const closeAtMs = getRoundCloseTimestampMs(activeFixtures);
+  if (closeAtMs !== null && nowMs < closeAtMs) {
     return true;
   }
 
