@@ -1111,12 +1111,20 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
     sortedRounds[sortedRounds.length - 1] ||
     null;
 
-  const fetchRoundFixtures = async (roundObj: any) => {
+  type OverviewFixture = ReturnType<typeof normalizeSportmonksFixtureServer> & {
+    isRescheduled?: boolean;
+  };
+  const roundFixturesCache = new Map<string, OverviewFixture[]>();
+
+  const fetchRoundFixturesWithInclude = async (
+    roundObj: any,
+    includeStr: string
+  ): Promise<OverviewFixture[]> => {
     if (!roundObj?.id) return [];
     const roundNum = parseInt(String(roundObj.name || ''), 10) || 1;
     const roundUrl = `https://api.sportmonks.com/v3/football/rounds/${roundObj.id}?api_token=${encodeURIComponent(
       token
-    )}&include=fixtures.participants;fixtures.scores;fixtures.state;fixtures.venue;fixtures.events.type;fixtures.periods`;
+    )}&include=${includeStr}`;
     const roundBody = await fetchSportmonksJson(roundUrl);
     const rawFixtures: any[] = Array.isArray(roundBody?.data?.fixtures)
       ? roundBody.data.fixtures
@@ -1126,13 +1134,42 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
       .sort((a, b) => (a.kickoffTimestamp || 0) - (b.kickoffTimestamp || 0));
   };
 
+  const fetchRoundFixtures = async (roundObj: any) => {
+    const list = await fetchRoundFixturesWithInclude(
+      roundObj,
+      'fixtures.participants;fixtures.scores;fixtures.state;fixtures.venue;fixtures.events.type;fixtures.periods'
+    );
+    if (roundObj?.id) {
+      roundFixturesCache.set(String(roundObj.id), list);
+    }
+    return list;
+  };
+
+  const fetchRoundScheduleLight = async (roundObj: any) => {
+    if (!roundObj?.id) return [];
+    const cacheKey = String(roundObj.id);
+    const cached = roundFixturesCache.get(cacheKey);
+    if (cached) return cached;
+    try {
+      const list = await fetchRoundFixturesWithInclude(
+        roundObj,
+        'fixtures.participants;fixtures.state'
+      );
+      roundFixturesCache.set(cacheKey, list);
+      return list;
+    } catch (err) {
+      logger.warn('fetchRoundScheduleLight: eroare non-fatală la preluarea unei runde viitoare:', {
+        roundId: roundObj.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return [];
+    }
+  };
+
   let activeRound = candidateRound;
   let displayRoundNumber = activeRound
     ? parseInt(String(activeRound.name || ''), 10) || 1
     : null;
-  type OverviewFixture = ReturnType<typeof normalizeSportmonksFixtureServer> & {
-    isRescheduled?: boolean;
-  };
   let displayFixtures: OverviewFixture[] = [];
 
   const candidateIdx = candidateRound ? sortedRounds.indexOf(candidateRound) : -1;
@@ -1184,6 +1221,7 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
         f.kickoffTimestamp > nowMs - 5 * 60 * 1000
     ) || null;
 
+  let displayedRoundObj = activeRound;
   let nextMatchCandidate = findNextUpcoming(displayFixtures);
 
   if (!nextMatchCandidate && activeRound) {
@@ -1226,6 +1264,7 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
             });
           }
         }
+        displayedRoundObj = nextRound;
         displayRoundNumber =
           parseInt(String(nextRound.name || ''), 10) ||
           (displayRoundNumber ? displayRoundNumber + 1 : 1);
@@ -1235,6 +1274,49 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
       }
     }
   }
+
+  // Programul următoarelor 3 etape (meciuri neîncepute din etapa curentă + următoarele 3 runde)
+  const displayedIdx = displayedRoundObj ? sortedRounds.indexOf(displayedRoundObj) : -1;
+  const futureScheduleRounds =
+    displayedIdx >= 0 ? sortedRounds.slice(displayedIdx + 1, displayedIdx + 4) : [];
+  const futureScheduleLists = await Promise.all(
+    futureScheduleRounds.map((r) => fetchRoundScheduleLight(r))
+  );
+  const upcomingScheduleMap = new Map<
+    string,
+    {
+      fixtureId: string;
+      round: number;
+      homeClubId: string;
+      awayClubId: string;
+      homeClubShort: string;
+      awayClubShort: string;
+      kickoffTimestamp: number;
+    }
+  >();
+  [...displayFixtures, ...futureScheduleLists.flat()].forEach((f) => {
+    if (f.isFinished || f.isLive || f.isPostponed || f._isCancelledOrPostponed) {
+      return;
+    }
+    const fid = String(f.id);
+    if (!upcomingScheduleMap.has(fid)) {
+      upcomingScheduleMap.set(fid, {
+        fixtureId: fid,
+        round: Number(f.round) || 0,
+        homeClubId: String(f.homeClubId || ''),
+        awayClubId: String(f.awayClubId || ''),
+        homeClubShort: String(f.homeClubShort || ''),
+        awayClubShort: String(f.awayClubShort || ''),
+        kickoffTimestamp: Number(f.kickoffTimestamp) || 0,
+      });
+    }
+  });
+  const upcomingSchedule = Array.from(upcomingScheduleMap.values()).sort((a, b) => {
+    const ka = a.kickoffTimestamp > 0 ? a.kickoffTimestamp : Number.MAX_SAFE_INTEGER;
+    const kb = b.kickoffTimestamp > 0 ? b.kickoffTimestamp : Number.MAX_SAFE_INTEGER;
+    if (ka !== kb) return ka - kb;
+    return a.round - b.round;
+  });
 
   const nextMatch = nextMatchCandidate
     ? {
@@ -1311,6 +1393,7 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
     currentRound: displayRoundNumber,
     nextMatch,
     fixtures: cleanFixtures,
+    upcomingSchedule,
     standings,
     hasToken: true,
     updatedAt: nowIso,
@@ -1472,6 +1555,9 @@ export const syncSuperligaOverview = onCall(
         currentRound: data.mockOverview.currentRound ?? null,
         nextMatch: data.mockOverview.nextMatch ?? null,
         fixtures: Array.isArray(data.mockOverview.fixtures) ? data.mockOverview.fixtures : [],
+        upcomingSchedule: Array.isArray(data.mockOverview.upcomingSchedule)
+          ? data.mockOverview.upcomingSchedule
+          : [],
         standings: Array.isArray(data.mockOverview.standings) ? data.mockOverview.standings : [],
         hasToken: true,
         updatedAt: nowIso,
@@ -1497,6 +1583,7 @@ export const syncSuperligaOverview = onCall(
         currentRound: null,
         nextMatch: null,
         fixtures: [],
+        upcomingSchedule: [],
         standings: [],
         hasToken: false,
         updatedAt: nowIso,

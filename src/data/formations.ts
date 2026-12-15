@@ -8,7 +8,7 @@ import { FormationSlot, TacticalFormation } from '../types/football';
  * - Portar: y=88
  * - Fundași: y=68 (delta Y = 20 față de portar)
  * - Mijlocași: y=45 (delta Y = 23 față de fundași)
- * - Atacanți: y=19 (delta Y = 26 față de mijlocași)
+ * - Atacanți: y=22 (delta Y = 23 față de mijlocași)
  * Sortate de la număr de fundași mic -> mare (3 -> 4 -> 5).
  */
 export const FORMATIONS: Record<TacticalFormation, { name: string; slots: FormationSlot[] }> = {
@@ -26,10 +26,10 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       { slotId: 'lcm', label: 'MC', position: 'MID', x: 38, y: 45 },
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 62, y: 45 },
       { slotId: 'rm', label: 'MD', position: 'MID', x: 86, y: 45 },
-      // Atacanți: y = 19
-      { slotId: 'lw', label: 'AS', position: 'FWD', x: 20, y: 19 },
-      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 19 },
-      { slotId: 'rw', label: 'AD', position: 'FWD', x: 80, y: 19 },
+      // Atacanți: y = 22
+      { slotId: 'lw', label: 'AS', position: 'FWD', x: 20, y: 22 },
+      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 22 },
+      { slotId: 'rw', label: 'AD', position: 'FWD', x: 80, y: 22 },
     ],
   },
   '3-5-2': {
@@ -46,9 +46,9 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       { slotId: 'cam', label: 'MO', position: 'MID', x: 50, y: 45 },
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 70, y: 45 },
       { slotId: 'rwb', label: 'WB-D', position: 'MID', x: 90, y: 45 },
-      // Atacanți: y = 19
-      { slotId: 'ls', label: 'AC', position: 'FWD', x: 36, y: 19 },
-      { slotId: 'rs', label: 'AC', position: 'FWD', x: 64, y: 19 },
+      // Atacanți: y = 22
+      { slotId: 'ls', label: 'AC', position: 'FWD', x: 36, y: 22 },
+      { slotId: 'rs', label: 'AC', position: 'FWD', x: 64, y: 22 },
     ],
   },
   '3-6-1': {
@@ -66,8 +66,8 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 58, y: 45 },
       { slotId: 'rdm', label: 'MDC', position: 'MID', x: 73, y: 45 },
       { slotId: 'rm', label: 'MD', position: 'MID', x: 88, y: 45 },
-      // Atacant: y = 19
-      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 19 },
+      // Atacant: y = 22
+      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 22 },
     ],
   },
 
@@ -85,10 +85,10 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       { slotId: 'lcm', label: 'MC', position: 'MID', x: 26, y: 45 },
       { slotId: 'cm', label: 'MDC', position: 'MID', x: 50, y: 45 },
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 74, y: 45 },
-      // Atacanți: y = 19
-      { slotId: 'lw', label: 'AS', position: 'FWD', x: 20, y: 19 },
-      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 19 },
-      { slotId: 'rw', label: 'AD', position: 'FWD', x: 80, y: 19 },
+      // Atacanți: y = 22
+      { slotId: 'lw', label: 'AS', position: 'FWD', x: 20, y: 22 },
+      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 22 },
+      { slotId: 'rw', label: 'AD', position: 'FWD', x: 80, y: 22 },
     ],
   },
   '4-4-2': {
@@ -105,9 +105,9 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       { slotId: 'lcm', label: 'MC', position: 'MID', x: 38, y: 45 },
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 62, y: 45 },
       { slotId: 'rm', label: 'MD', position: 'MID', x: 86, y: 45 },
-      // Atacanți: y = 19
-      { slotId: 'ls', label: 'AC', position: 'FWD', x: 36, y: 19 },
-      { slotId: 'rs', label: 'AC', position: 'FWD', x: 64, y: 19 },
+      // Atacanți: y = 22
+      { slotId: 'ls', label: 'AC', position: 'FWD', x: 36, y: 22 },
+      { slotId: 'rs', label: 'AC', position: 'FWD', x: 64, y: 22 },
     ],
   },
   '4-5-1': {
@@ -125,8 +125,8 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       { slotId: 'cm', label: 'MDC', position: 'MID', x: 50, y: 45 },
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 70, y: 45 },
       { slotId: 'rm', label: 'MD', position: 'MID', x: 90, y: 45 },
-      // Atacant: y = 19
-      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 19 },
+      // Atacant: y = 22
+      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 22 },
     ],
   },
 
@@ -145,9 +145,9 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       { slotId: 'lcm', label: 'MC', position: 'MID', x: 26, y: 45 },
       { slotId: 'cm', label: 'MC', position: 'MID', x: 50, y: 45 },
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 74, y: 45 },
-      // Atacanți: ambii pe linia y = 19
-      { slotId: 'ls', label: 'AC', position: 'FWD', x: 36, y: 19 },
-      { slotId: 'rs', label: 'AC', position: 'FWD', x: 64, y: 19 },
+      // Atacanți: ambii pe linia y = 22
+      { slotId: 'ls', label: 'AC', position: 'FWD', x: 36, y: 22 },
+      { slotId: 'rs', label: 'AC', position: 'FWD', x: 64, y: 22 },
     ],
   },
   '5-2-3': {
@@ -163,10 +163,10 @@ export const FORMATIONS: Record<TacticalFormation, { name: string; slots: Format
       // Mijlocași: ambii pe linia y = 45
       { slotId: 'lcm', label: 'MC', position: 'MID', x: 36, y: 45 },
       { slotId: 'rcm', label: 'MC', position: 'MID', x: 64, y: 45 },
-      // Atacanți: toți 3 pe linia y = 19
-      { slotId: 'lw', label: 'AS', position: 'FWD', x: 20, y: 19 },
-      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 19 },
-      { slotId: 'rw', label: 'AD', position: 'FWD', x: 80, y: 19 },
+      // Atacanți: toți 3 pe linia y = 22
+      { slotId: 'lw', label: 'AS', position: 'FWD', x: 20, y: 22 },
+      { slotId: 'st', label: 'AC', position: 'FWD', x: 50, y: 22 },
+      { slotId: 'rw', label: 'AD', position: 'FWD', x: 80, y: 22 },
     ],
   },
 };

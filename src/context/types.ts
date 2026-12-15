@@ -18,6 +18,7 @@ import {
   UserMembership,
   SuperligaStanding,
   SuperligaNextMatch,
+  SuperligaUpcomingScheduleItem,
   MasterDbImportReport,
   TransfermarktSyncReport,
   DynamicMarketValuationReport,
@@ -198,6 +199,7 @@ export interface FantasyContextType {
   currentRound: number | null;
   seasonName: string;
   nextMatch: SuperligaNextMatch | null;
+  upcomingSchedule: SuperligaUpcomingScheduleItem[];
   hasSportmonksToken: boolean;
   isSyncingOverview: boolean;
   syncSportmonksPlayerIds: () => Promise<{ matchedCount: number; message: string }>;

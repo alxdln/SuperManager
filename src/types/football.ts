@@ -362,6 +362,8 @@ export interface Fixture {
   awayClubLogo?: string;
   stadium?: string;
   stateShort?: string;
+  isPostponed?: boolean;
+  isRescheduled?: boolean;
 }
 
 export interface SuperligaStanding {
@@ -396,12 +398,23 @@ export interface SuperligaNextMatch {
   kickoffTimestamp: number;
 }
 
+export interface SuperligaUpcomingScheduleItem {
+  fixtureId: string;
+  round: number;
+  homeClubId: string;
+  awayClubId: string;
+  homeClubShort: string;
+  awayClubShort: string;
+  kickoffTimestamp: number;
+}
+
 export interface SuperligaOverviewSnapshot {
   seasonId: number | null;
   seasonName: string;
   currentRound: number | null;
   nextMatch: SuperligaNextMatch | null;
   fixtures: Fixture[];
+  upcomingSchedule?: SuperligaUpcomingScheduleItem[];
   standings: SuperligaStanding[];
   hasToken: boolean;
   updatedAt: string;

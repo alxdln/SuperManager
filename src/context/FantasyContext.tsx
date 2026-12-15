@@ -320,6 +320,7 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     currentRound: liveDomain.currentRound,
     seasonName: liveDomain.seasonName,
     nextMatch: liveDomain.nextMatch,
+    upcomingSchedule: liveDomain.upcomingSchedule,
     hasSportmonksToken: liveDomain.hasSportmonksToken,
     isSyncingOverview: liveDomain.isSyncingOverview,
     syncSportmonksPlayerIds: liveDomain.syncSportmonksPlayerIds,

@@ -11,6 +11,7 @@ import {
   GranularActionEntry,
   SuperligaStanding,
   SuperligaNextMatch,
+  SuperligaUpcomingScheduleItem,
 } from '../../types/football';
 import { CORVINUL_SPORTMONKS_PLAYER_MAP } from '../../data/superligaAll16ClubsPlayers';
 import {
@@ -68,6 +69,7 @@ export function useLiveDomain({
   const [currentRound, setCurrentRound] = useState<number | null>(null);
   const [seasonName, setSeasonName] = useState<string>('');
   const [nextMatch, setNextMatch] = useState<SuperligaNextMatch | null>(null);
+  const [rawUpcomingSchedule, setRawUpcomingSchedule] = useState<SuperligaUpcomingScheduleItem[]>([]);
   const [hasSportmonksToken, setHasSportmonksToken] = useState<boolean>(true);
   const [isSyncingOverview, setIsSyncingOverview] = useState<boolean>(false);
 
@@ -458,6 +460,7 @@ export function useLiveDomain({
         setCurrentRound(null);
         setSeasonName('');
         setNextMatch(null);
+        setRawUpcomingSchedule([]);
         return;
       }
 
@@ -475,6 +478,9 @@ export function useLiveDomain({
         setCurrentRound(overviewSnap.currentRound ?? null);
         setSeasonName(overviewSnap.seasonName || '');
         setNextMatch(overviewSnap.nextMatch || null);
+        setRawUpcomingSchedule(
+          Array.isArray(overviewSnap.upcomingSchedule) ? overviewSnap.upcomingSchedule : []
+        );
         setHasSportmonksToken(overviewSnap.hasToken !== false);
       });
 
@@ -1344,6 +1350,34 @@ export function useLiveDomain({
     });
   }, [addNotification, setMasterPlayers]);
 
+  const upcomingSchedule = useMemo<SuperligaUpcomingScheduleItem[]>(() => {
+    if (rawUpcomingSchedule.length > 0) {
+      return [...rawUpcomingSchedule].sort((a, b) => {
+        const ka = a.kickoffTimestamp > 0 ? a.kickoffTimestamp : Number.MAX_SAFE_INTEGER;
+        const kb = b.kickoffTimestamp > 0 ? b.kickoffTimestamp : Number.MAX_SAFE_INTEGER;
+        if (ka !== kb) return ka - kb;
+        return (a.round || 0) - (b.round || 0);
+      });
+    }
+    return fixtures
+      .filter((f) => !f.isFinished && !f.isLive && !f.isPostponed && !f.isRescheduled)
+      .map((f) => ({
+        fixtureId: String(f.id),
+        round: Number(f.round) || (currentRound ?? 0),
+        homeClubId: f.homeClubId,
+        awayClubId: f.awayClubId,
+        homeClubShort: f.homeClubShort || f.homeClubId.toUpperCase(),
+        awayClubShort: f.awayClubShort || f.awayClubId.toUpperCase(),
+        kickoffTimestamp: Number(f.kickoffTimestamp) || 0,
+      }))
+      .sort((a, b) => {
+        const ka = a.kickoffTimestamp > 0 ? a.kickoffTimestamp : Number.MAX_SAFE_INTEGER;
+        const kb = b.kickoffTimestamp > 0 ? b.kickoffTimestamp : Number.MAX_SAFE_INTEGER;
+        if (ka !== kb) return ka - kb;
+        return (a.round || 0) - (b.round || 0);
+      });
+  }, [rawUpcomingSchedule, fixtures, currentRound]);
+
   return {
     fixtures,
     setFixtures,
@@ -1376,6 +1410,7 @@ export function useLiveDomain({
     currentRound,
     seasonName,
     nextMatch,
+    upcomingSchedule,
     hasSportmonksToken,
     isSyncingOverview,
     syncSportmonksPlayerIds,
