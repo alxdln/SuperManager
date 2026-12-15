@@ -18,6 +18,7 @@ import {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
   computeTeamGoalsOnPitch,
+  filterInWindowRoundFixtures,
   getRoundCloseTimestampMs,
   shouldKeepRoundActive,
   computeUpdatedActionTimeline,
@@ -794,6 +795,50 @@ describe('SuperManager Scoring Engine Tests', () => {
       assert.equal(
         getRoundCloseTimestampMs([{ kickoffTimestamp: summerSunday2100Eest }]),
         summerMonday0500Eest
+      );
+    });
+
+    it('Etapa 19 real scenario: excludes NS match rescheduled to 2027-01-28 (isPostponed: false) from close time and active check', () => {
+      const fridayDec11 = Date.UTC(2026, 11, 11, 18, 0, 0);
+      const saturdayDec12 = Date.UTC(2026, 11, 12, 15, 0, 0);
+      const sundayDec13 = Date.UTC(2026, 11, 13, 18, 30, 0);
+      const mondayDec14Latest = Date.UTC(2026, 11, 14, 17, 30, 0); // Ultimul meci FT (19:30 EET)
+      const rescheduledJan28 = Date.UTC(2027, 0, 28, 0, 0, 0); // Arges vs Craiova NS
+      const expectedCloseTue0500Eet = Date.UTC(2026, 11, 15, 3, 0, 0); // 2026-12-15 05:00 EET
+      const tuesday1645Eet = Date.UTC(2026, 11, 15, 14, 45, 0); // 2026-12-15 16:45 EET
+      const round20Start = Date.UTC(2026, 11, 18, 18, 0, 0);
+
+      const round19Fixtures = [
+        { id: 'f1', isFinished: true, isLive: false, isPostponed: false, kickoffTimestamp: fridayDec11 },
+        { id: 'f2', isFinished: true, isLive: false, isPostponed: false, kickoffTimestamp: saturdayDec12 },
+        { id: 'f3', isFinished: true, isLive: false, isPostponed: false, kickoffTimestamp: saturdayDec12 + 3 * HOUR_MS },
+        { id: 'f4', isFinished: true, isLive: false, isPostponed: false, kickoffTimestamp: saturdayDec12 + 6 * HOUR_MS },
+        { id: 'f5', isFinished: true, isLive: false, isPostponed: false, kickoffTimestamp: sundayDec13 - 3 * HOUR_MS },
+        { id: 'f6', isFinished: true, isLive: false, isPostponed: false, kickoffTimestamp: sundayDec13 },
+        { id: 'f7', isFinished: true, isLive: false, isPostponed: false, kickoffTimestamp: mondayDec14Latest },
+        { id: 'arges_craiova', isFinished: false, isLive: false, isPostponed: false, kickoffTimestamp: rescheduledJan28 },
+      ];
+
+      // 1. Chiar si fara optiuni de runda (>7 zile de la primul meci), meciul din 28 ian este exclus
+      const filteredNoOpts = filterInWindowRoundFixtures(round19Fixtures);
+      assert.equal(filteredNoOpts.length, 7);
+      assert.equal(filteredNoOpts.some((f) => f.id === 'arges_craiova'), false);
+
+      // 2. Cu optiuni de runda (nextRoundFirstKickoffMs), rezultatul e identic
+      const filteredWithOpts = filterInWindowRoundFixtures(round19Fixtures, {
+        nextRoundFirstKickoffMs: round20Start,
+        roundEndMs: Date.UTC(2027, 0, 28, 23, 59, 59),
+      });
+      assert.equal(filteredWithOpts.length, 7);
+
+      // 3. Ora de inchidere e 2026-12-15 05:00 EET (NU ianuarie 2027)
+      assert.equal(getRoundCloseTimestampMs(round19Fixtures), expectedCloseTue0500Eet);
+
+      // 4. La 2026-12-15 16:45 EET etapa 19 nu mai e tinuta activa
+      assert.equal(shouldKeepRoundActive(round19Fixtures, tuesday1645Eet), false);
+      assert.equal(
+        shouldKeepRoundActive(round19Fixtures, tuesday1645Eet, { nextRoundFirstKickoffMs: round20Start }),
+        false
       );
     });
   });

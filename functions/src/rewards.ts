@@ -1,7 +1,11 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { getFirestore } from 'firebase-admin/firestore';
-import { getRoundCloseTimestampMs } from './sportmonksScoring.js';
+import {
+  filterInWindowRoundFixtures,
+  getRoundCloseTimestampMs,
+  type RoundWindowFilterOptions,
+} from './sportmonksScoring.js';
 
 const db = () => getFirestore();
 
@@ -480,6 +484,8 @@ export async function awardGameweekRewardsIfComplete(params: {
   roundFixtures?: any[];
   nowMs?: number;
   skipTimeWindowCheck?: boolean;
+  roundEndMs?: number | null;
+  nextRoundFirstKickoffMs?: number | null;
 }): Promise<{
   awarded: boolean;
   alreadyAwarded?: boolean;
@@ -528,9 +534,11 @@ export async function awardGameweekRewardsIfComplete(params: {
     });
   }
 
-  const activeFixtures = roundFixtures.filter(
-    (f) => !f.isPostponed && !f._isCancelledOrPostponed
-  );
+  const filterOptions: RoundWindowFilterOptions = {
+    roundEndMs: params.roundEndMs,
+    nextRoundFirstKickoffMs: params.nextRoundFirstKickoffMs,
+  };
+  const activeFixtures = filterInWindowRoundFixtures(roundFixtures, filterOptions);
   if (activeFixtures.length === 0) {
     return { awarded: false, createdCount: 0, reason: 'no-active-fixtures' };
   }
@@ -555,7 +563,7 @@ export async function awardGameweekRewardsIfComplete(params: {
   }
 
   const nowMs = params.nowMs ?? Date.now();
-  const closeAtMs = getRoundCloseTimestampMs(activeFixtures);
+  const closeAtMs = getRoundCloseTimestampMs(activeFixtures, filterOptions);
   if (!params.skipTimeWindowCheck && closeAtMs !== null && nowMs < closeAtMs) {
     return { awarded: false, createdCount: 0, reason: 'waiting_for_0500_ro' };
   }

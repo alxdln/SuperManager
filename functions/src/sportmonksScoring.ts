@@ -650,22 +650,87 @@ function getBucharestOffsetMs(utcMs: number): number {
   return asUtc - utcMs;
 }
 
+export interface RoundWindowFilterOptions {
+  roundEndMs?: number | null;
+  nextRoundFirstKickoffMs?: number | null;
+}
+
+const RESCHEDULE_AFTER_ROUND_END_GRACE_MS = 48 * 60 * 60 * 1000;
+const RESCHEDULE_AFTER_FIRST_MATCH_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Filtrează meciurile care aparțin efectiv ferestrei etapei curente, excluzând:
+ * - meciurile amânate/anulate explicit (`isPostponed` / `_isCancelledOrPostponed`);
+ * - meciurile neîncepute (`!isFinished && !isLive`) reprogramate în afara etapei
+ *   (după startul etapei următoare, > 48h după `ending_at`, sau > 7 zile după primul meci din etapă).
+ */
+export function filterInWindowRoundFixtures<
+  T extends {
+    isFinished?: boolean;
+    isLive?: boolean;
+    isPostponed?: boolean;
+    _isCancelledOrPostponed?: boolean;
+    kickoffTimestamp?: number;
+  }
+>(fixtures: T[], options?: RoundWindowFilterOptions): T[] {
+  if (!Array.isArray(fixtures) || fixtures.length === 0) return [];
+
+  const nonPostponed = fixtures.filter(
+    (f) => f && !f._isCancelledOrPostponed && !f.isPostponed
+  );
+  if (nonPostponed.length === 0) return [];
+
+  const validKickoffs = nonPostponed
+    .map((f) => Number(f.kickoffTimestamp) || 0)
+    .filter((ts) => ts > 0);
+  const earliestKickoffMs = validKickoffs.length > 0 ? Math.min(...validKickoffs) : 0;
+
+  const roundEndMs =
+    typeof options?.roundEndMs === 'number' &&
+    Number.isFinite(options.roundEndMs) &&
+    options.roundEndMs > 0
+      ? options.roundEndMs
+      : null;
+  const nextRoundFirstKickoffMs =
+    typeof options?.nextRoundFirstKickoffMs === 'number' &&
+    Number.isFinite(options.nextRoundFirstKickoffMs) &&
+    options.nextRoundFirstKickoffMs > 0
+      ? options.nextRoundFirstKickoffMs
+      : null;
+
+  return nonPostponed.filter((f) => {
+    if (f.isFinished || f.isLive) return true;
+    const ts = Number(f.kickoffTimestamp) || 0;
+    if (ts <= 0) return true;
+
+    if (nextRoundFirstKickoffMs !== null && ts >= nextRoundFirstKickoffMs) {
+      return false;
+    }
+    if (roundEndMs !== null && ts > roundEndMs + RESCHEDULE_AFTER_ROUND_END_GRACE_MS) {
+      return false;
+    }
+    if (earliestKickoffMs > 0 && ts > earliestKickoffMs + RESCHEDULE_AFTER_FIRST_MATCH_MS) {
+      return false;
+    }
+    return true;
+  });
+}
+
 /**
  * Calculează timestamp-ul exact al orei `05:00:00 Europe/Bucharest` din ziua calendaristică
- * următoare ultimului meci ne-amânat al etapei (gestionând corect EET +02:00 / EEST +03:00).
+ * următoare ultimului meci eligibil (ne-amânat și ne-reprogramat) al etapei (EET +02:00 / EEST +03:00).
  */
 export function getRoundCloseTimestampMs(
   fixtures: Array<{
+    isFinished?: boolean;
+    isLive?: boolean;
     _isCancelledOrPostponed?: boolean;
     isPostponed?: boolean;
     kickoffTimestamp?: number;
-  }>
+  }>,
+  options?: RoundWindowFilterOptions
 ): number | null {
-  if (!Array.isArray(fixtures) || fixtures.length === 0) return null;
-
-  const activeFixtures = fixtures.filter(
-    (f) => !f?._isCancelledOrPostponed && !f?.isPostponed
-  );
+  const activeFixtures = filterInWindowRoundFixtures(fixtures, options);
   if (activeFixtures.length === 0) return null;
 
   const lastKickoffMs = Math.max(
@@ -696,18 +761,15 @@ export function shouldKeepRoundActive(
     isPostponed?: boolean;
     kickoffTimestamp?: number;
   }>,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  options?: RoundWindowFilterOptions
 ): boolean {
-  if (!Array.isArray(fixtures) || fixtures.length === 0) return false;
-
-  const activeFixtures = fixtures.filter(
-    (f) => !f?._isCancelledOrPostponed && !f?.isPostponed
-  );
+  const activeFixtures = filterInWindowRoundFixtures(fixtures, options);
   if (activeFixtures.length === 0) return false;
   if (activeFixtures.some((f) => Boolean(f?.isLive))) return true;
   if (activeFixtures.some((f) => !f?.isFinished)) return true;
 
-  const closeAtMs = getRoundCloseTimestampMs(activeFixtures);
+  const closeAtMs = getRoundCloseTimestampMs(activeFixtures, options);
   if (closeAtMs !== null && nowMs < closeAtMs) {
     return true;
   }

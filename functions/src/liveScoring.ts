@@ -17,10 +17,12 @@ import {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
   computeTeamGoalsOnPitch,
+  filterInWindowRoundFixtures,
   getRoundCloseTimestampMs,
   shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
+  type RoundWindowFilterOptions,
   type ScoringPlayerPosition,
 } from './sportmonksScoring.js';
 
@@ -35,10 +37,12 @@ export {
   calculateLivePointsFromSportmonksServer,
   calculateContextualPointsServer,
   computeTeamGoalsOnPitch,
+  filterInWindowRoundFixtures,
   getRoundCloseTimestampMs,
   shouldKeepRoundActive,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
+  type RoundWindowFilterOptions,
 };
 
 const REGION = 'europe-west1';
@@ -1022,6 +1026,58 @@ async function fetchSportmonksJson(url: string): Promise<any> {
   return await response.json();
 }
 
+function parseRoundDateMs(raw: unknown, endOfDayIfDateOnly = false): number | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const iso = endOfDayIfDateOnly ? `${trimmed}T23:59:59Z` : `${trimmed}T00:00:00Z`;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  const normalized =
+    trimmed.includes(' ') && !trimmed.includes('T') ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function getRoundFirstKickoffMs(
+  roundObj: any,
+  fixtures: Array<{ _isCancelledOrPostponed?: boolean; isPostponed?: boolean; kickoffTimestamp?: number }>
+): number | null {
+  const validKickoffs = fixtures
+    .filter((f) => f && !f._isCancelledOrPostponed && !f.isPostponed)
+    .map((f) => Number(f.kickoffTimestamp) || 0)
+    .filter((ts) => ts > 0);
+  if (validKickoffs.length > 0) {
+    return Math.min(...validKickoffs);
+  }
+  return parseRoundDateMs(roundObj?.starting_at, false);
+}
+
+function markRescheduledOutOfRoundFixtures<
+  T extends {
+    isFinished?: boolean;
+    isLive?: boolean;
+    isPostponed?: boolean;
+    _isCancelledOrPostponed?: boolean;
+    kickoffTimestamp?: number;
+  }
+>(fixtures: T[], options?: RoundWindowFilterOptions): Array<T & { isRescheduled?: boolean }> {
+  const inWindowSet = new Set(filterInWindowRoundFixtures(fixtures, options));
+  return fixtures.map((f) => {
+    if (!f._isCancelledOrPostponed && !f.isPostponed && !inWindowSet.has(f)) {
+      return {
+        ...f,
+        isPostponed: true,
+        _isCancelledOrPostponed: true,
+        isRescheduled: true,
+      };
+    }
+    return f;
+  });
+}
+
 export async function fetchAndSaveSuperligaOverview(token: string) {
   const firestore = getFirestore();
 
@@ -1074,25 +1130,38 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
   let displayRoundNumber = activeRound
     ? parseInt(String(activeRound.name || ''), 10) || 1
     : null;
-  let displayFixtures: ReturnType<typeof normalizeSportmonksFixtureServer>[] = [];
+  type OverviewFixture = ReturnType<typeof normalizeSportmonksFixtureServer> & {
+    isRescheduled?: boolean;
+  };
+  let displayFixtures: OverviewFixture[] = [];
 
   const candidateIdx = candidateRound ? sortedRounds.indexOf(candidateRound) : -1;
   if (candidateIdx > 0) {
     const prevRound = sortedRounds[candidateIdx - 1];
-    const prevFixtures = await fetchRoundFixtures(prevRound);
+    const [prevFixtures, candidateFixtures] = await Promise.all([
+      fetchRoundFixtures(prevRound),
+      activeRound ? fetchRoundFixtures(activeRound) : Promise.resolve([]),
+    ]);
     const prevRoundNumber = parseInt(String(prevRound.name || ''), 10) || 1;
-    if (shouldKeepRoundActive(prevFixtures, nowMs)) {
+    const prevWindowOptions: RoundWindowFilterOptions = {
+      roundEndMs: parseRoundDateMs(prevRound?.ending_at, true),
+      nextRoundFirstKickoffMs: getRoundFirstKickoffMs(candidateRound, candidateFixtures),
+    };
+    const markedPrevFixtures = markRescheduledOutOfRoundFixtures(prevFixtures, prevWindowOptions);
+
+    if (shouldKeepRoundActive(markedPrevFixtures, nowMs, prevWindowOptions)) {
       activeRound = prevRound;
       displayRoundNumber = prevRoundNumber;
-      displayFixtures = prevFixtures;
+      displayFixtures = markedPrevFixtures;
     } else {
       // Garantăm acordarea reward-urilor etapei anterioare ÎNAINTE să suprascriem superliga_overview pe etapa nouă
       try {
         await awardGameweekRewardsIfComplete({
           gameweek: prevRoundNumber,
           firestore,
-          roundFixtures: prevFixtures,
+          roundFixtures: markedPrevFixtures,
           nowMs,
+          ...prevWindowOptions,
         });
       } catch (rewErr) {
         logger.warn('fetchAndSaveSuperligaOverview: eroare non-fatală la reward-urile etapei anterioare:', {
@@ -1100,13 +1169,13 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
           error: rewErr instanceof Error ? rewErr.message : String(rewErr),
         });
       }
-      displayFixtures = activeRound ? await fetchRoundFixtures(activeRound) : [];
+      displayFixtures = candidateFixtures;
     }
   } else {
     displayFixtures = activeRound ? await fetchRoundFixtures(activeRound) : [];
   }
 
-  const findNextUpcoming = (list: ReturnType<typeof normalizeSportmonksFixtureServer>[]) =>
+  const findNextUpcoming = (list: OverviewFixture[]) =>
     list.find(
       (f) =>
         !f.isFinished &&
@@ -1131,14 +1200,24 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
         nextRoundFixtures.find((f) => !f.isFinished && !f._isCancelledOrPostponed) ||
         null;
 
-      if (!shouldKeepRoundActive(displayFixtures, nowMs)) {
+      const activeWindowOptions: RoundWindowFilterOptions = {
+        roundEndMs: parseRoundDateMs(activeRound?.ending_at, true),
+        nextRoundFirstKickoffMs: getRoundFirstKickoffMs(nextRound, nextRoundFixtures),
+      };
+      const markedDisplayFixtures = markRescheduledOutOfRoundFixtures(
+        displayFixtures,
+        activeWindowOptions
+      );
+
+      if (!shouldKeepRoundActive(markedDisplayFixtures, nowMs, activeWindowOptions)) {
         if (displayRoundNumber && displayRoundNumber > 0) {
           try {
             await awardGameweekRewardsIfComplete({
               gameweek: displayRoundNumber,
               firestore,
-              roundFixtures: displayFixtures,
+              roundFixtures: markedDisplayFixtures,
               nowMs,
+              ...activeWindowOptions,
             });
           } catch (rewErr) {
             logger.warn('fetchAndSaveSuperligaOverview: eroare non-fatală la reward-urile etapei curente:', {
@@ -1151,6 +1230,8 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
           parseInt(String(nextRound.name || ''), 10) ||
           (displayRoundNumber ? displayRoundNumber + 1 : 1);
         displayFixtures = nextRoundFixtures;
+      } else {
+        displayFixtures = markedDisplayFixtures;
       }
     }
   }
