@@ -373,8 +373,6 @@ export const TransferMarketView: React.FC = () => {
           <span className={gkCount >= 1 ? 'text-emerald-400' : 'text-rose-400 font-bold'}>
             {gkCount} {gkCount === 1 ? 'portar' : 'portari'}
           </span>
-          <span>·</span>
-          <span className="text-emerald-300 font-medium">Fereastră Non-Stop</span>
         </div>
       </div>
 
@@ -1191,14 +1189,6 @@ export const TransferMarketView: React.FC = () => {
                   clubs.find((c) => c.id === p.clubId) ||
                   SUPERLIGA_CLUBS.find((c) => c.id === p.clubId);
                 const posBadge = getPositionBadge(p.position);
-                const matchesPlayed =
-                  typeof p.matchesPlayed === 'number'
-                    ? p.matchesPlayed
-                    : typeof p.stats?.matches === 'number'
-                    ? p.stats.matches
-                    : (Array.isArray(p.matchHistory) ? p.matchHistory.length : 0) +
-                      (p.lastMatchDetails ? 1 : 0);
-                const avgPts = matchesPlayed > 0 ? ((p.pointsTotal || 0) / matchesPlayed).toFixed(1) : '0.0';
                 const activeListing = buyableMarketItems.find((item) => item.playerId === p.id);
 
                 return (
@@ -1234,7 +1224,7 @@ export const TransferMarketView: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <h4 className="text-sm font-extrabold text-white truncate mt-0.5">
+                          <h4 className="text-sm font-extrabold text-white break-words leading-snug mt-0.5">
                             {p.name}
                           </h4>
                           <span className="text-[11px] text-slate-400 block truncate">
@@ -1244,14 +1234,9 @@ export const TransferMarketView: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right">
-                          <span className="text-xs sm:text-sm font-mono font-black text-emerald-400 block">
-                            {formatCurrency(p.marketValue)}
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-300 block">
-                            {p.pointsTotal || 0} pts · Med {avgPts}p
-                          </span>
-                        </div>
+                        <span className="text-xs sm:text-sm font-mono font-black text-emerald-400">
+                          {formatCurrency(p.marketValue)}
+                        </span>
                         <button
                           type="button"
                           onClick={(e) => {

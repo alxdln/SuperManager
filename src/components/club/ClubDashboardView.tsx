@@ -497,48 +497,46 @@ export const ClubDashboardView: React.FC = () => {
     <div className="flex flex-col gap-4 pb-20">
       {/* ================= TOP SECTION: CLUB PROFILE & STATS ================= */}
       <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 shadow-xl space-y-4">
-        {/* Row 1: Profile picture, Club name, and quick league badge */}
-        <div className="flex items-center gap-3.5">
-          <div className="relative shrink-0">
-            <img
-              src={user.avatar}
-              alt={user.teamName}
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover ring-2 ring-emerald-500/40 p-0.5 bg-slate-800 shadow-md"
-            />
-            <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-slate-900 flex items-center justify-center">
-              <Shield className="w-2.5 h-2.5 text-slate-950 fill-current" />
+        {/* Row 1: Avatar + Club/Manager (stânga) & Ligă/Cod (dreapta) */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="relative shrink-0">
+              <img
+                src={user.avatar}
+                alt={user.teamName}
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover ring-2 ring-emerald-500/40 p-0.5 bg-slate-800 shadow-md"
+              />
+              <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-slate-900 flex items-center justify-center">
+                <Shield className="w-2.5 h-2.5 text-slate-950 fill-current" />
+              </div>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <h1 className="text-lg font-black text-white leading-tight truncate tracking-tight">
+                {user.teamName}
+              </h1>
+              <span className="text-xs text-slate-400 font-medium truncate block mt-0.5">
+                {user.name}
+              </span>
             </div>
           </div>
 
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                Club Oficial
-              </span>
-              <span className="text-[10px] text-slate-400 font-semibold truncate">
-                Manager: {user.name}
-              </span>
-            </div>
-            <h1 className="text-lg sm:text-xl font-black text-white truncate tracking-tight mt-0.5">
-              {user.teamName}
-            </h1>
-            <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5 truncate">
+          <div className="flex flex-col items-end text-right shrink-0 gap-1 max-w-[42%]">
+            <div className="flex items-center justify-end gap-1.5 text-xs font-bold text-slate-200 max-w-full">
               <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="truncate">{leagueName}</span>
-              {leagueCode && (
-                <>
-                  <span className="text-slate-600">·</span>
-                  <button
-                    onClick={handleCopyLeagueCode}
-                    className="text-emerald-400 font-mono font-bold hover:underline inline-flex items-center gap-1 shrink-0"
-                    title="Copiază codul ligii"
-                  >
-                    <span>{leagueCode}</span>
-                    {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  </button>
-                </>
-              )}
             </div>
+            {leagueCode && (
+              <button
+                type="button"
+                onClick={handleCopyLeagueCode}
+                className="text-xs text-emerald-400 font-mono font-bold hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                title="Copiază codul ligii"
+              >
+                <span>{leagueCode}</span>
+                {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            )}
           </div>
         </div>
 

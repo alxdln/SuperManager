@@ -434,35 +434,36 @@ export const LeaderboardView: React.FC = () => {
                 <div
                   key={p.id}
                   onClick={() => setSelectedPlayerForDetail(p)}
-                  className="p-2.5 sm:p-3 rounded-2xl bg-slate-800/40 border border-slate-800 flex items-center justify-between gap-2.5 cursor-pointer hover:border-slate-700 transition-colors"
+                  className="p-2.5 sm:p-3 rounded-2xl bg-slate-800/40 border border-slate-800 flex items-center gap-2.5 cursor-pointer hover:border-slate-700 transition-colors"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <span
-                      className={`font-mono text-xs font-black w-6 text-center shrink-0 ${
-                        idx === 0
-                          ? 'text-amber-400'
-                          : idx === 1
-                          ? 'text-slate-300'
-                          : idx === 2
-                          ? 'text-amber-600'
-                          : 'text-slate-500'
-                      }`}
-                    >
-                      #{idx + 1}
-                    </span>
+                  <span
+                    className={`font-mono text-xs font-black w-6 text-center shrink-0 ${
+                      idx === 0
+                        ? 'text-amber-400'
+                        : idx === 1
+                        ? 'text-slate-300'
+                        : idx === 2
+                        ? 'text-amber-600'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    #{idx + 1}
+                  </span>
 
-                    <img
-                      src={getPlayerDisplayAvatar(p, user.membership)}
-                      alt={p.name}
-                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-slate-700 shrink-0 bg-slate-900"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}&background=0f172a&color=05df72&bold=true`;
-                      }}
-                    />
+                  <img
+                    src={getPlayerDisplayAvatar(p, user.membership)}
+                    alt={p.name}
+                    className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-slate-700 shrink-0 bg-slate-900"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}&background=0f172a&color=05df72&bold=true`;
+                    }}
+                  />
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span className="text-xs font-extrabold text-white truncate">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {/* Rândul 1: Nume complet + steluță shortlist în stânga, doar metrica principală în dreapta */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1 min-w-0 flex-1 flex-wrap">
+                        <span className="text-xs sm:text-[13px] font-extrabold text-white break-words leading-tight">
                           {p.name}
                         </span>
                         {isShortlisted && (
@@ -472,7 +473,30 @@ export const LeaderboardView: React.FC = () => {
                           />
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+
+                      <div className="shrink-0 text-right">
+                        {topSortBy === 'value' ? (
+                          <span className="text-xs sm:text-sm font-mono font-black text-emerald-400">
+                            {formatCurrency(p.marketValue)}
+                          </span>
+                        ) : topSortBy === 'avg' ? (
+                          <span className="text-xs sm:text-sm font-mono font-black text-amber-400">
+                            {avgVal.toFixed(1)} med
+                          </span>
+                        ) : (
+                          <AnimatedScoreBadge
+                            score={p.pointsTotal}
+                            prefixPlus={false}
+                            suffix="pts"
+                            size="sm"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Rândul 2: Badge poziție + club în stânga, celelalte 2 metrici secundare în dreapta */}
+                    <div className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span
                           className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md border shrink-0 ${posBadge.bg} ${posBadge.text}`}
                         >
@@ -482,42 +506,25 @@ export const LeaderboardView: React.FC = () => {
                           {club?.name || club?.shortName || p.clubId}
                         </span>
                       </div>
-                    </div>
-                  </div>
 
-                  <div className="text-right shrink-0 flex flex-col items-end">
-                    {topSortBy === 'value' ? (
-                      <>
-                        <span className="text-xs sm:text-sm font-mono font-black text-emerald-400">
-                          {formatCurrency(p.marketValue)}
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-400">
-                          {p.pointsTotal} pts · Med {avgVal.toFixed(1)}
-                        </span>
-                      </>
-                    ) : topSortBy === 'avg' ? (
-                      <>
-                        <span className="text-xs sm:text-sm font-mono font-black text-amber-400">
-                          {avgVal.toFixed(1)} p/meci
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-400">
-                          {p.pointsTotal} pts · {formatCurrency(p.marketValue)}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <AnimatedScoreBadge
-                          score={p.pointsTotal}
-                          prefixPlus={false}
-                          suffix="pts"
-                          size="sm"
-                        />
-                        <span className="text-[10px] font-mono text-slate-400">
-                          Med {avgVal.toFixed(1)} ·{' '}
-                          <span className="text-emerald-400">{formatCurrency(p.marketValue)}</span>
-                        </span>
-                      </>
-                    )}
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {topSortBy === 'value' ? (
+                          <>
+                            {p.pointsTotal} pts · Med {avgVal.toFixed(1)}
+                          </>
+                        ) : topSortBy === 'avg' ? (
+                          <>
+                            {p.pointsTotal} pts ·{' '}
+                            <span className="text-emerald-400">{formatCurrency(p.marketValue)}</span>
+                          </>
+                        ) : (
+                          <>
+                            Med {avgVal.toFixed(1)} ·{' '}
+                            <span className="text-emerald-400">{formatCurrency(p.marketValue)}</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
                   </div>
                 </div>
               );

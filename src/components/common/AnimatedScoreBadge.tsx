@@ -66,7 +66,7 @@ export const AnimatedScoreBadge: React.FC<AnimatedScoreBadgeProps> = ({
     sm: 'text-sm font-bold',
     md: 'text-base font-black',
     lg: 'text-xl font-black',
-    xl: 'text-2xl font-black',
+    xl: 'text-3xl sm:text-4xl font-black',
   }[size];
 
   const formattedValue = score > 0 && prefixPlus ? `+${score}` : `${score}`;

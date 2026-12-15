@@ -769,57 +769,60 @@ export const LiveMatchdayView: React.FC = () => {
         );
       })()}
 
-      {/* Main Sub-Navigation Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-2xl">
+      {/* Main Sub-Navigation Tabs: Grid egal 3 coloane (Jucători / Clasament / Meciuri) */}
+      <div className="grid grid-cols-3 gap-1 p-1 items-stretch w-full overflow-hidden bg-slate-900 border border-slate-800 rounded-2xl">
         <button
+          type="button"
           onClick={() => setActiveTab('myPlayers')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+          className={`h-full min-h-[46px] px-1.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
             activeTab === 'myPlayers'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          <Users className="w-3.5 h-3.5" />
-          <span>Jucătorii Mei ({starterPlayers.length + benchPlayers.length})</span>
-          <span className="bg-rose-600 text-white text-[8px] font-black px-1 rounded-full animate-pulse">
-            LIVE
-          </span>
+          <Users className="w-3.5 h-3.5 shrink-0" />
+          <span>Jucători</span>
         </button>
 
         <button
-          onClick={() => setActiveTab('fixtures')}
-          className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-            activeTab === 'fixtures'
-              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Flame className="w-3.5 h-3.5 shrink-0" />
-          <span>Meciuri Etapă</span>
-        </button>
-
-        <button
+          type="button"
           onClick={() => setActiveTab('matchdayLeaderboard')}
-          className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+          className={`h-full min-h-[46px] px-1.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
             activeTab === 'matchdayLeaderboard'
               ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
               : 'text-slate-400 hover:text-white'
           }`}
         >
           <Trophy className="w-3.5 h-3.5 shrink-0" />
-          <span>Clasament Etapă</span>
+          <span>Clasament</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('fixtures')}
+          className={`h-full min-h-[46px] px-1.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+            activeTab === 'fixtures'
+              ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Flame className="w-3.5 h-3.5 shrink-0" />
+          <span>Meciuri</span>
         </button>
       </div>
 
       {/* TAB 1: JUCĂTORII MEI PENTRU ETAPA CURENTĂ */}
       {activeTab === 'myPlayers' && (
         <div className="space-y-4">
-          {/* Card Puncte LIVE pe lățime completă */}
-          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-center shadow-md">
-            <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
-              Puncte LIVE
+          {/* Card Puncte pe lățime completă cu badge LIVE centrat sus */}
+          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-center shadow-md flex flex-col items-center">
+            <span className="mx-auto mb-1.5 inline-flex items-center justify-center bg-rose-600 text-white px-2.5 py-0.5 text-[10px] sm:text-xs font-black tracking-wider rounded-full animate-pulse shadow-sm shadow-rose-600/40">
+              LIVE
             </span>
-            <AnimatedScoreBadge score={isOverdraftPenalized ? 0 : squadPointsMatchday} prefixPlus={false} suffix="pts" size="lg" />
+            <span className="text-[11px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
+              Puncte
+            </span>
+            <AnimatedScoreBadge score={isOverdraftPenalized ? 0 : squadPointsMatchday} prefixPlus={false} suffix="pts" size="xl" />
             {isOverdraftPenalized && (
               <span className="text-[10px] font-bold text-amber-400 block mt-1">
                 Blocat · Sold negativ
