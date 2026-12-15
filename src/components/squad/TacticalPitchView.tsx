@@ -505,9 +505,14 @@ export const TacticalPitchView: React.FC = () => {
                       -100p
                     </span>
                   </div>
-                  <span className="mt-0.5 text-[9px] sm:text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-black/80 border border-rose-500/40 text-rose-300 relative z-0">
-                    {slot.position === 'GK' ? 'P' : slot.position === 'DEF' ? 'D' : slot.position === 'MID' ? 'M' : 'A'}
-                  </span>
+                  <div className="mt-0.5 px-2 py-[2px] rounded-md bg-black/80 border border-rose-500/40 text-center relative z-0">
+                    <span className="text-[10px] sm:text-[11px] font-mono font-bold text-rose-300 block leading-tight">
+                      {slot.position === 'GK' ? 'P' : slot.position === 'DEF' ? 'D' : slot.position === 'MID' ? 'M' : 'A'}
+                    </span>
+                  </div>
+                  {!isLineupLocked && (
+                    <div className="mt-[2px] h-[20px] sm:h-[22px]" aria-hidden="true" />
+                  )}
                 </button>
               )}
             </div>
