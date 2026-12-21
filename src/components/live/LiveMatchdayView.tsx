@@ -344,16 +344,16 @@ export const LiveMatchdayView: React.FC = () => {
           : lineupSlots.reduce((sum, slot) => {
               const player = playerByIdMap.get(slot.playerId);
               if (!player) return sum;
-              return (
-                sum +
-                resolvePlayerCurrentMatchdayPoints({
-                  player,
-                  fixture: findPlayerFixture(fixtures, player.clubId),
-                  currentSeasonGameweek: effectiveGameweek,
-                  sportmonksScores,
-                  sportmonksActiveMatches,
-                })
-              );
+              const playerFixture = findPlayerFixture(fixtures, player.clubId);
+              const basePts = resolvePlayerCurrentMatchdayPoints({
+                player,
+                fixture: playerFixture,
+                currentSeasonGameweek: effectiveGameweek,
+                sportmonksScores,
+                sportmonksActiveMatches,
+              });
+              const isFinishedCaptain = Boolean(slot.isCaptain && playerFixture?.isFinished);
+              return sum + (isFinishedCaptain ? basePts * 2 : basePts);
             }, 0);
 
       let effectiveMatchdayPoints: number;
