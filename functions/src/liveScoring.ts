@@ -3038,6 +3038,157 @@ export async function runAutoFinalizeEligibleMatches(options?: {
   };
 }
 
+let gw20DetailedStatsRepairChecked = false;
+
+function areDetailedStatsEqual(
+  current: unknown,
+  expected: Record<string, number>
+): boolean {
+  if (!current || typeof current !== 'object' || Array.isArray(current)) {
+    return false;
+  }
+  const currentObj = current as Record<string, unknown>;
+  const currentKeys = Object.keys(currentObj);
+  const expectedKeys = Object.keys(expected);
+  if (currentKeys.length !== expectedKeys.length) {
+    return false;
+  }
+  return expectedKeys.every((key) => Number(currentObj[key]) === Number(expected[key]));
+}
+
+async function resolveFixturePlayerStatsDoc(
+  db: FirebaseFirestore.Firestore,
+  fixtureId: string,
+  cache: Map<string, FirebaseFirestore.DocumentData | null>
+): Promise<FirebaseFirestore.DocumentData | null> {
+  if (cache.has(fixtureId)) {
+    return cache.get(fixtureId) ?? null;
+  }
+  const rawId = fixtureId.replace(/^(fix_|sm_)/, '');
+  const candidateIds = Array.from(
+    new Set([fixtureId, rawId, `sm_${rawId}`, `fix_${rawId}`].filter(Boolean))
+  );
+  let resolved: FirebaseFirestore.DocumentData | null = null;
+  for (const candidateId of candidateIds) {
+    const snap = await db.collection('fixture_player_stats').doc(candidateId).get();
+    if (snap.exists) {
+      resolved = snap.data() || {};
+      break;
+    }
+  }
+  cache.set(fixtureId, resolved);
+  return resolved;
+}
+
+/**
+ * Migrare automată one-shot care repară retroactiv `lastMatchDetails.detailedStats`
+ * pentru jucătorii din Etapa 20 folosind statisticile reale din `fixture_player_stats`.
+ */
+export async function runOneShotGw20DetailedStatsRepairIfNeeded(
+  db: FirebaseFirestore.Firestore = getFirestore(),
+  options?: { bypassWarmCache?: boolean }
+): Promise<{ skipped: boolean; checkedCount: number; repairedCount: number }> {
+  if (!options?.bypassWarmCache && gw20DetailedStatsRepairChecked) {
+    return { skipped: true, checkedCount: 0, repairedCount: 0 };
+  }
+
+  const markerRef = db.collection('migrations').doc('repair_gw20_detailed_stats');
+  const markerSnap = await markerRef.get();
+  if (markerSnap.exists) {
+    gw20DetailedStatsRepairChecked = true;
+    return { skipped: true, checkedCount: 0, repairedCount: 0 };
+  }
+
+  const allPlayersSnap = await db.collection('all_players').get();
+  const gw20Docs = allPlayersSnap.docs.filter((docSnap) => {
+    const data = docSnap.data();
+    return (
+      data?.lastMatchDetails?.gameweek === 20 &&
+      Boolean(data?.lastMatchDetails?.fixtureId)
+    );
+  });
+
+  const fixtureStatsCache = new Map<string, FirebaseFirestore.DocumentData | null>();
+  const pendingRepairs: Array<{
+    playerId: string;
+    repairedStats: Record<string, number>;
+  }> = [];
+
+  for (const playerDoc of gw20Docs) {
+    const data = playerDoc.data();
+    const smId = data?.sportmonksId;
+    const fixtureId = String(data?.lastMatchDetails?.fixtureId || '').trim();
+    if (!smId || !fixtureId) continue;
+
+    const statsDoc = await resolveFixturePlayerStatsDoc(db, fixtureId, fixtureStatsCache);
+    const statsPlayer = statsDoc?.players?.[String(smId)];
+    if (!statsPlayer) continue;
+
+    const repairedStats = extractRealDetailedStatsServer(
+      Array.isArray(statsPlayer.details) ? statsPlayer.details : []
+    ) || { goals: 0, assists: 0, ownGoals: 0 };
+
+    if (!areDetailedStatsEqual(data?.lastMatchDetails?.detailedStats, repairedStats)) {
+      pendingRepairs.push({ playerId: playerDoc.id, repairedStats });
+    }
+  }
+
+  const existingCustomIds = new Set<string>();
+  if (pendingRepairs.length > 0) {
+    const customRefs = pendingRepairs.map(({ playerId }) =>
+      db.collection('custom_players').doc(playerId)
+    );
+    const customSnaps = await getDocsInChunks(db, customRefs);
+    customSnaps.forEach((snap) => {
+      if (snap.exists) {
+        existingCustomIds.add(snap.id);
+      }
+    });
+  }
+
+  const writeOps: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
+  for (const { playerId, repairedStats } of pendingRepairs) {
+    writeOps.push((batch) =>
+      batch.update(db.collection('all_players').doc(playerId), {
+        'lastMatchDetails.detailedStats': repairedStats,
+      })
+    );
+    if (existingCustomIds.has(playerId)) {
+      writeOps.push((batch) =>
+        batch.update(db.collection('custom_players').doc(playerId), {
+          'lastMatchDetails.detailedStats': repairedStats,
+        })
+      );
+    }
+  }
+
+  const BATCH_LIMIT = 400;
+  for (let i = 0; i < writeOps.length; i += BATCH_LIMIT) {
+    const batch = db.batch();
+    writeOps.slice(i, i + BATCH_LIMIT).forEach((applyOp) => applyOp(batch));
+    await batch.commit();
+  }
+
+  const checkedCount = gw20Docs.length;
+  const repairedCount = pendingRepairs.length;
+  await markerRef.set({
+    completedAt: new Date().toISOString(),
+    targetGameweek: 20,
+    checkedCount,
+    repairedCount,
+  });
+  gw20DetailedStatsRepairChecked = true;
+
+  logger.info('[RepairGW20Stats] Reparare one-shot Etapa 20 finalizată.', {
+    targetGameweek: 20,
+    checkedCount,
+    repairedCount,
+    updatedCustomDocs: existingCustomIds.size,
+  });
+
+  return { skipped: false, checkedCount, repairedCount };
+}
+
 /**
  * Funcție programată (Scheduled Cloud Function Gen 2) care rulează la fiecare minut
  * pentru a sincroniza scorurile live din Sportmonks (fără scrieri inutile pe STANDBY)
@@ -3058,6 +3209,11 @@ export const scheduledLiveScoresSync = onSchedule(
 
     try {
       const firestore = getFirestore();
+      try {
+        await runOneShotGw20DetailedStatsRepairIfNeeded(firestore);
+      } catch (repairErr: any) {
+        logger.error('[RepairGW20Stats] Eroare la repararea one-shot Etapa 20:', repairErr?.message || repairErr);
+      }
       const liveMatches = await fetchSportmonksInplayMatches(token);
 
       let result: Record<string, any>;

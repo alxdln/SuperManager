@@ -1232,6 +1232,11 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   </span>
                   {playerEventsWithCaptain.map((ev) => {
                     const eventPoints = ev.pointsChange;
+                    const isMajorAction =
+                      ev.minute < 900 &&
+                      (Math.abs(eventPoints) >= 25 ||
+                        ev.type === 'yellow_card' ||
+                        ev.type === 'red_card');
                     const eventDisplay = renderMatchTimelineEventDisplay(ev.type);
                     const eventTitle =
                       ev.type === 'goal' ||
@@ -1248,10 +1253,16 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                     return (
                       <div
                         key={ev.id}
-                        className={`p-3 rounded-2xl border flex items-center justify-between gap-3 shadow-sm transition-all ${
+                        className={`${
+                          isMajorAction ? 'py-4 px-3.5' : 'p-3'
+                        } rounded-2xl border flex items-center justify-between gap-3 transition-all ${
                           ev.minute >= 900
                             ? 'bg-gradient-to-r from-amber-950/40 via-slate-900 to-slate-900 border-amber-500/50 shadow-md ring-1 ring-amber-500/20'
-                            : 'bg-slate-800/60 border-slate-700/70 hover:border-slate-600'
+                            : isMajorAction
+                            ? eventPoints >= 0
+                              ? 'bg-gradient-to-r from-emerald-950/45 via-slate-800/80 to-slate-800/70 border-emerald-500/40 shadow-md'
+                              : 'bg-gradient-to-r from-rose-950/45 via-slate-800/80 to-slate-800/70 border-rose-500/40 shadow-md'
+                            : 'bg-slate-800/60 border-slate-700/70 hover:border-slate-600 shadow-sm'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
@@ -1267,7 +1278,11 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
 
                           <div className="min-w-0 flex items-center gap-2">
                             {eventDisplay.icon}
-                            <h4 className="text-sm sm:text-base font-black text-white tracking-tight leading-snug">
+                            <h4
+                              className={`${
+                                isMajorAction ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
+                              } font-black text-white tracking-tight leading-snug`}
+                            >
                               {eventTitle}
                             </h4>
                           </div>
@@ -1275,7 +1290,11 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
 
                         <div className="text-right shrink-0">
                           <span
-                            className={`font-mono text-xs sm:text-sm font-black px-2.5 py-1 rounded-xl block ${
+                            className={`font-mono ${
+                              isMajorAction
+                                ? 'text-sm sm:text-base px-3 py-1.5'
+                                : 'text-xs sm:text-sm px-2.5 py-1'
+                            } font-black rounded-xl block ${
                               eventPoints >= 0
                                 ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                                 : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'

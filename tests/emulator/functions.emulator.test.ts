@@ -8325,6 +8325,132 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(hist19.ownGoals, 0);
     });
   });
+
+  describe('Reparare one-shot detailedStats Etapa 20 (runOneShotGw20DetailedStatsRepairIfNeeded)', () => {
+    it('POZITIV: repară detailedStats.goals din Etapa 20 fără a modifica pointsTotal sau matchHistory și este 100% idempotent', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${AUTH_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const liveScoringMod: any = await import(new URL('../../functions/lib/liveScoring.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const tag = `gw20_repair_${Date.now()}`;
+      const playerId = `${tag}_player`;
+      const smId = 8800201;
+      const rawFixtureId = `992001_${tag}`;
+      const markerRef = adminDb.collection('migrations').doc('repair_gw20_detailed_stats');
+
+      await markerRef.delete().catch(() => {});
+
+      const initialHistory = [
+        {
+          matchday: 19,
+          opponent: 'OPP',
+          points: 100,
+          goals: 2,
+          assists: 1,
+          ownGoals: 0,
+        },
+      ];
+
+      const playerSeed = {
+        id: playerId,
+        sportmonksId: smId,
+        name: 'Jucator Reparabil GW20',
+        clubId: `club_${tag}`,
+        position: 'MID',
+        marketValue: 400_000,
+        pointsTotal: 145,
+        pointsMatchday: 45,
+        matchesPlayed: 2,
+        matchHistory: initialHistory,
+        lastMatchDetails: {
+          gameweek: 20,
+          fixtureId: `sm_${rawFixtureId}`,
+          points: 45,
+          detailedStats: {
+            goals: 2,
+            assists: 0,
+            ownGoals: 0,
+          },
+        },
+        isActive: true,
+      };
+
+      await Promise.all([
+        adminDb.collection('all_players').doc(playerId).set(playerSeed),
+        adminDb.collection('custom_players').doc(playerId).set(playerSeed),
+        adminDb.collection('fixture_player_stats').doc(rawFixtureId).set({
+          fixtureId: rawFixtureId,
+          players: {
+            [String(smId)]: {
+              details: [
+                { type_id: 80, data: { value: 30 } },
+                { type_id: 116, data: { value: 22 } },
+              ],
+            },
+          },
+        }),
+      ]);
+
+      const firstRun = await liveScoringMod.runOneShotGw20DetailedStatsRepairIfNeeded(adminDb, {
+        bypassWarmCache: true,
+      });
+      assert.equal(firstRun.skipped, false);
+      assert.ok(firstRun.checkedCount >= 1);
+      assert.ok(firstRun.repairedCount >= 1);
+
+      const [repairedAllSnap, repairedCustomSnap, markerSnap] = await Promise.all([
+        adminDb.collection('all_players').doc(playerId).get(),
+        adminDb.collection('custom_players').doc(playerId).get(),
+        markerRef.get(),
+      ]);
+
+      assert.equal(markerSnap.exists, true);
+      assert.equal(markerSnap.data()?.targetGameweek, 20);
+      assert.equal(typeof markerSnap.data()?.completedAt, 'string');
+      assert.ok(markerSnap.data()?.repairedCount >= 1);
+
+      for (const snap of [repairedAllSnap, repairedCustomSnap]) {
+        const pData = snap.data();
+        assert.equal(pData?.lastMatchDetails?.detailedStats?.goals, 0);
+        assert.equal(pData?.lastMatchDetails?.detailedStats?.assists, 0);
+        assert.equal(pData?.lastMatchDetails?.detailedStats?.ownGoals, 0);
+        assert.equal(pData?.lastMatchDetails?.detailedStats?.passesCompleted, 22);
+        assert.equal(pData?.pointsTotal, 145);
+        assert.equal(pData?.pointsMatchday, 45);
+        assert.equal(pData?.matchesPlayed, 2);
+        assert.deepEqual(pData?.matchHistory, initialHistory);
+      }
+
+      // Verifică idempotența: chiar dacă modificăm temporar câmpul și ocolim cache-ul din memorie,
+      // markerul din Firestore blochează orice re-scriere (no-op complet).
+      await adminDb.collection('all_players').doc(playerId).update({
+        'lastMatchDetails.detailedStats.goals': 99,
+      });
+
+      const secondRunMarker = await liveScoringMod.runOneShotGw20DetailedStatsRepairIfNeeded(adminDb, {
+        bypassWarmCache: true,
+      });
+      assert.deepEqual(secondRunMarker, { skipped: true, checkedCount: 0, repairedCount: 0 });
+
+      const thirdRunWarm = await liveScoringMod.runOneShotGw20DetailedStatsRepairIfNeeded(adminDb);
+      assert.deepEqual(thirdRunWarm, { skipped: true, checkedCount: 0, repairedCount: 0 });
+
+      const unchangedSnap = await adminDb.collection('all_players').doc(playerId).get();
+      assert.equal(unchangedSnap.data()?.lastMatchDetails?.detailedStats?.goals, 99);
+
+      // Curățare date de test
+      await Promise.all([
+        adminDb.collection('all_players').doc(playerId).delete(),
+        adminDb.collection('custom_players').doc(playerId).delete(),
+        adminDb.collection('fixture_player_stats').doc(rawFixtureId).delete(),
+        markerRef.delete(),
+      ]);
+    });
+  });
 });
 
 
