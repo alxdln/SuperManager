@@ -4,7 +4,7 @@ import { LeagueMember, MemberGameweekHistoryItem } from '../../types/football';
 import { useFantasy } from '../../context/FantasyContext';
 import { db } from '../../lib/firebase';
 import { formatCurrency } from '../../utils/scoringEngine';
-import { computeSeasonBarHeightPct, computeSeasonHistoryKpis } from '../../utils/leaderboard';
+import { computeSeasonHistoryKpis } from '../../utils/leaderboard';
 import { X, BarChart3, Calendar, RefreshCw } from 'lucide-react';
 
 interface ManagerSeasonStatsModalProps {
@@ -94,7 +94,7 @@ export const ManagerSeasonStatsModal: React.FC<ManagerSeasonStatsModalProps> = (
 
   const isMe = member.id === user.id;
   const gameweekHistory = kpis.orderedHistory;
-  const { maxPoints, minPoints, avgPoints, bestMatchday, count } = kpis;
+  const { maxPoints, avgPoints, bestMatchday, count } = kpis;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
@@ -182,39 +182,73 @@ export const ManagerSeasonStatsModal: React.FC<ManagerSeasonStatsModalProps> = (
                   <BarChart3 className="w-4 h-4 text-emerald-400" />
                   <span>Evoluție Puncte pe Etape</span>
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono">
-                  Max: {maxPoints}p · Min: {minPoints}p
-                </span>
               </div>
 
               {/* Bar Chart Container (Chronological order 1 to latest) */}
-              <div className="flex items-end justify-between gap-1.5 h-28 pt-4 pb-1 px-1">
-                {[...gameweekHistory].reverse().map((gw) => {
-                  const heightPct = computeSeasonBarHeightPct(gw.points, maxPoints);
-                  const isBest = gw.points === maxPoints;
+              {(() => {
+                const safeMax = Math.max(1, maxPoints);
+                return (
+                  <div className="flex items-end justify-between gap-1 sm:gap-1.5 pt-2 pb-1 px-1 border-b border-slate-800">
+                    {[...gameweekHistory].reverse().map((gw) => {
+                      const pts = gw.points ?? 0;
+                      const isNegative = pts < 0;
+                      const isZero = pts === 0;
+                      const heightPct =
+                        isNegative || isZero
+                          ? 0
+                          : Math.max(8, Math.min(100, Math.round((pts / safeMax) * 100)));
 
-                  return (
-                    <div key={gw.matchday} className="flex-1 flex flex-col items-center h-full justify-end group">
-                      <span className="text-[9px] font-mono font-bold text-slate-300 opacity-80 mb-1 group-hover:opacity-100">
-                        {gw.points}
-                      </span>
+                      const textColor = isNegative
+                        ? 'text-orange-600'
+                        : pts < 25
+                        ? 'text-yellow-400'
+                        : pts < 100
+                        ? 'text-white'
+                        : pts < 150
+                        ? 'text-green-500'
+                        : 'text-[#39ff14]';
 
-                      <div
-                        style={{ height: `${heightPct}%` }}
-                        className={`w-full rounded-t-md transition-all ${
-                          isBest
-                            ? 'bg-gradient-to-t from-amber-600 to-amber-400 shadow-sm shadow-amber-400/30'
-                            : 'bg-gradient-to-t from-emerald-700 to-emerald-400/80 hover:brightness-110'
-                        }`}
-                      />
+                      const barClass = isNegative
+                        ? 'bg-rose-500 rounded-b-sm shadow-rose-500/20'
+                        : isZero
+                        ? 'bg-slate-600 rounded-t-sm'
+                        : pts < 25
+                        ? 'bg-yellow-400 rounded-t-lg shadow-yellow-400/20'
+                        : pts < 100
+                        ? 'bg-white rounded-t-lg shadow-white/15'
+                        : pts < 150
+                        ? 'bg-green-500 rounded-t-lg shadow-green-500/20'
+                        : 'bg-[#39ff14] rounded-t-lg shadow-[0_0_8px_rgba(57,255,20,0.65)]';
 
-                      <span className="text-[9px] font-mono text-slate-400 mt-1.5">
-                        E{gw.matchday}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+                      const barStyle: React.CSSProperties = isNegative
+                        ? { height: '5px' }
+                        : isZero
+                        ? { height: '4px' }
+                        : { height: `${heightPct}%` };
+
+                      return (
+                        <div key={gw.matchday} className="flex-1 min-w-0 flex flex-col items-center gap-1 group">
+                          <span className={`text-[10px] font-mono font-black tabular-nums ${textColor}`}>
+                            {pts > 0 ? `+${pts}` : pts}
+                          </span>
+
+                          <div className="w-full h-40 sm:h-44 flex items-end justify-center border-b border-slate-700/70">
+                            <div
+                              style={barStyle}
+                              className={`w-full max-w-[28px] transition-all duration-300 shadow-sm ${barClass}`}
+                              title={`Etapa ${gw.matchday}: ${pts > 0 ? `+${pts}` : pts} pts`}
+                            />
+                          </div>
+
+                          <span className="text-[10px] font-mono font-medium text-slate-400 tracking-tight leading-none mt-0.5">
+                            E{gw.matchday}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Gameweek History Detailed Breakdown List */}

@@ -906,7 +906,6 @@ export const LiveMatchdayView: React.FC = () => {
                     Bancă de Rezerve ({benchPlayers.length})
                   </h3>
                 </div>
-                <span className="text-[11px] text-slate-500">Flux meciuri</span>
               </div>
 
               <div className="space-y-2">
