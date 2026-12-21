@@ -776,3 +776,96 @@ export function shouldKeepRoundActive(
 
   return false;
 }
+
+export interface SportmonksRoundLike {
+  id?: any;
+  name?: any;
+  is_current?: boolean;
+  finished?: boolean;
+  starting_at?: string;
+  ending_at?: string;
+}
+
+export function parseRoundDateMs(raw: unknown, endOfDayIfDateOnly = false): number | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const iso = endOfDayIfDateOnly ? `${trimmed}T23:59:59Z` : `${trimmed}T00:00:00Z`;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  const normalized =
+    trimmed.includes(' ') && !trimmed.includes('T') ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const ROUND_CALENDAR_MARGIN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Selectează runda candidată curentă din Sportmonks cu protecție anti-regresie:
+ * 1) `is_current === true`
+ * 2) fereastra calendaristică `[starting_at - 24h, ending_at + 24h]` ce conține `nowMs`
+ * 3) ultima rundă începută (`startMs <= nowMs`), altfel prima rundă viitoare (`startMs > nowMs`)
+ * 4) fallback: prima rundă cu `!finished` sau ultima rundă din listă.
+ */
+export function selectCandidateRound<T extends SportmonksRoundLike>(
+  sortedRounds: T[],
+  nowMs: number = Date.now(),
+  minRoundNumber?: number | null
+): T | null {
+  if (!Array.isArray(sortedRounds) || sortedRounds.length === 0) {
+    return null;
+  }
+
+  const getRoundNum = (r: T) => parseInt(String(r?.name || ''), 10) || 0;
+  const hasMinRound =
+    typeof minRoundNumber === 'number' &&
+    Number.isFinite(minRoundNumber) &&
+    minRoundNumber > 0;
+  const filteredRounds = hasMinRound
+    ? sortedRounds.filter((r) => getRoundNum(r) >= (minRoundNumber as number))
+    : sortedRounds;
+  const eligibleRounds = filteredRounds.length > 0 ? filteredRounds : sortedRounds;
+
+  // 1. Rundă marcată oficial is_current
+  const currentFlagRound = eligibleRounds.find((r) => Boolean(r?.is_current) === true);
+  if (currentFlagRound) {
+    return currentFlagRound;
+  }
+
+  // 2. Fereastră calendaristică activă pentru nowMs
+  const windowRound = eligibleRounds.find((r) => {
+    const startMs = parseRoundDateMs(r?.starting_at, false) ?? 0;
+    const endMs = parseRoundDateMs(r?.ending_at, true) ?? 0;
+    return (
+      startMs > 0 &&
+      nowMs >= startMs - ROUND_CALENDAR_MARGIN_MS &&
+      (endMs === 0 || nowMs <= endMs + ROUND_CALENDAR_MARGIN_MS)
+    );
+  });
+  if (windowRound) {
+    return windowRound;
+  }
+
+  // 3. Ultima rundă începută deja, altfel prima rundă viitoare
+  const startedRounds = eligibleRounds.filter((r) => {
+    const startMs = parseRoundDateMs(r?.starting_at, false) ?? 0;
+    return startMs > 0 && startMs <= nowMs;
+  });
+  if (startedRounds.length > 0) {
+    return startedRounds[startedRounds.length - 1];
+  }
+
+  const futureRound = eligibleRounds.find((r) => {
+    const startMs = parseRoundDateMs(r?.starting_at, false) ?? 0;
+    return startMs > nowMs;
+  });
+  if (futureRound) {
+    return futureRound;
+  }
+
+  // 4. Fallback final
+  return eligibleRounds.find((r) => !r?.finished) || eligibleRounds[eligibleRounds.length - 1] || null;
+}

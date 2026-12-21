@@ -21,6 +21,7 @@ import {
   filterInWindowRoundFixtures,
   getRoundCloseTimestampMs,
   shouldKeepRoundActive,
+  selectCandidateRound,
   computeUpdatedActionTimeline,
   SPORTMONKS_OWN_GOAL_TYPE_ID as SERVER_OWN_GOAL_TYPE_ID,
   SPORTMONKS_PENALTY_MISSED_TYPE_ID as SERVER_PENALTY_MISSED_TYPE_ID,
@@ -840,6 +841,76 @@ describe('SuperManager Scoring Engine Tests', () => {
         shouldKeepRoundActive(round19Fixtures, tuesday1645Eet, { nextRoundFirstKickoffMs: round20Start }),
         false
       );
+    });
+
+    it('selectCandidateRound: pe 2026-12-21 alege Etapa 20 (NU Etapa 19) chiar dacă Sportmonks scoate is_current și ambele au finished: false', () => {
+      const dec21_1600Utc = Date.UTC(2026, 11, 21, 16, 0, 0);
+      const rounds = [
+        {
+          id: 19,
+          name: '19',
+          starting_at: '2026-12-11',
+          ending_at: '2026-12-14',
+          finished: false,
+          is_current: false,
+        },
+        {
+          id: 20,
+          name: '20',
+          starting_at: '2026-12-18',
+          ending_at: '2026-12-21',
+          finished: false,
+          is_current: false,
+        },
+        {
+          id: 21,
+          name: '21',
+          starting_at: '2027-01-16',
+          ending_at: '2027-01-19',
+          finished: false,
+          is_current: false,
+        },
+      ];
+
+      // Chiar dacă existingAutoMinRound a apucat să fie 19 sau lipsește, fereastra calendaristică alege Etapa 20
+      const selectedNoMin = selectCandidateRound(rounds, dec21_1600Utc);
+      assert.equal(selectedNoMin?.name, '20');
+
+      const selectedFrom19 = selectCandidateRound(rounds, dec21_1600Utc, 19);
+      assert.equal(selectedFrom19?.name, '20');
+    });
+
+    it('selectCandidateRound: anti-regresie — cu minRoundNumber = 20 nu regresează niciodată la Etapa 19 chiar cu is_current: true', () => {
+      const dec21_1600Utc = Date.UTC(2026, 11, 21, 16, 0, 0);
+      const rounds = [
+        {
+          id: 19,
+          name: '19',
+          starting_at: '2026-12-11',
+          ending_at: '2026-12-14',
+          finished: false,
+          is_current: true,
+        },
+        {
+          id: 20,
+          name: '20',
+          starting_at: '2026-12-18',
+          ending_at: '2026-12-21',
+          finished: false,
+          is_current: false,
+        },
+        {
+          id: 21,
+          name: '21',
+          starting_at: '2027-01-16',
+          ending_at: '2027-01-19',
+          finished: false,
+          is_current: false,
+        },
+      ];
+
+      const selected = selectCandidateRound(rounds, dec21_1600Utc, 20);
+      assert.equal(selected?.name, '20');
     });
   });
 

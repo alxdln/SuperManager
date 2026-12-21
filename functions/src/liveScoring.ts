@@ -20,9 +20,12 @@ import {
   filterInWindowRoundFixtures,
   getRoundCloseTimestampMs,
   shouldKeepRoundActive,
+  parseRoundDateMs,
+  selectCandidateRound,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
   type RoundWindowFilterOptions,
+  type SportmonksRoundLike,
   type ScoringPlayerPosition,
 } from './sportmonksScoring.js';
 
@@ -40,9 +43,12 @@ export {
   filterInWindowRoundFixtures,
   getRoundCloseTimestampMs,
   shouldKeepRoundActive,
+  parseRoundDateMs,
+  selectCandidateRound,
   computeUpdatedActionTimeline,
   type GranularActionEntry,
   type RoundWindowFilterOptions,
+  type SportmonksRoundLike,
 };
 
 const REGION = 'europe-west1';
@@ -1026,21 +1032,6 @@ async function fetchSportmonksJson(url: string): Promise<any> {
   return await response.json();
 }
 
-function parseRoundDateMs(raw: unknown, endOfDayIfDateOnly = false): number | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const iso = endOfDayIfDateOnly ? `${trimmed}T23:59:59Z` : `${trimmed}T00:00:00Z`;
-    const ms = Date.parse(iso);
-    return Number.isFinite(ms) ? ms : null;
-  }
-  const normalized =
-    trimmed.includes(' ') && !trimmed.includes('T') ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
-  const ms = Date.parse(normalized);
-  return Number.isFinite(ms) ? ms : null;
-}
-
 function getRoundFirstKickoffMs(
   roundObj: any,
   fixtures: Array<{ _isCancelledOrPostponed?: boolean; isPostponed?: boolean; kickoffTimestamp?: number }>
@@ -1104,12 +1095,15 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
     return nA - nB;
   });
 
+  const seasonSnap = await firestore.collection('app_settings').doc('season').get();
+  const existingSeasonData = seasonSnap.exists ? seasonSnap.data() || {} : {};
+  const existingAutoMinRound =
+    existingSeasonData.gameweekMode !== 'manual'
+      ? positiveInt(existingSeasonData.currentGameweek) ?? null
+      : null;
+
   const nowMs = Date.now();
-  const candidateRound =
-    sortedRounds.find((r) => Boolean(r.is_current)) ||
-    sortedRounds.find((r) => !r.finished) ||
-    sortedRounds[sortedRounds.length - 1] ||
-    null;
+  const candidateRound = selectCandidateRound(sortedRounds, nowMs, existingAutoMinRound);
 
   type OverviewFixture = ReturnType<typeof normalizeSportmonksFixtureServer> & {
     isRescheduled?: boolean;
@@ -1186,7 +1180,20 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
     };
     const markedPrevFixtures = markRescheduledOutOfRoundFixtures(prevFixtures, prevWindowOptions);
 
-    if (shouldKeepRoundActive(markedPrevFixtures, nowMs, prevWindowOptions)) {
+    const nextAfterCandidate = sortedRounds[candidateIdx + 1] || null;
+    const candidateWindowOptions: RoundWindowFilterOptions = {
+      roundEndMs: parseRoundDateMs(candidateRound?.ending_at, true),
+      nextRoundFirstKickoffMs: nextAfterCandidate
+        ? parseRoundDateMs(nextAfterCandidate.starting_at, false)
+        : null,
+    };
+    const markedCandidateFixtures = markRescheduledOutOfRoundFixtures(
+      candidateFixtures,
+      candidateWindowOptions
+    );
+
+    const canKeepPrevRound = !existingAutoMinRound || prevRoundNumber >= existingAutoMinRound;
+    if (canKeepPrevRound && shouldKeepRoundActive(markedPrevFixtures, nowMs, prevWindowOptions)) {
       activeRound = prevRound;
       displayRoundNumber = prevRoundNumber;
       displayFixtures = markedPrevFixtures;
@@ -1206,10 +1213,15 @@ export async function fetchAndSaveSuperligaOverview(token: string) {
           error: rewErr instanceof Error ? rewErr.message : String(rewErr),
         });
       }
-      displayFixtures = candidateFixtures;
+      displayFixtures = markedCandidateFixtures;
     }
+  } else if (activeRound) {
+    const rawCandidateFixtures = await fetchRoundFixtures(activeRound);
+    displayFixtures = markRescheduledOutOfRoundFixtures(rawCandidateFixtures, {
+      roundEndMs: parseRoundDateMs(activeRound?.ending_at, true),
+    });
   } else {
-    displayFixtures = activeRound ? await fetchRoundFixtures(activeRound) : [];
+    displayFixtures = [];
   }
 
   const findNextUpcoming = (list: OverviewFixture[]) =>
@@ -1439,6 +1451,19 @@ export async function syncSeasonLockFromOverview(
     const updates: Record<string, any> = {};
 
     if (seasonData.gameweekMode !== 'manual') {
+      const existingCurrentGameweek = positiveInt(seasonData.currentGameweek);
+      if (existingCurrentGameweek && round < existingCurrentGameweek) {
+        logger.warn('syncSeasonLockFromOverview: blocată regresia etapei în mod Auto.', {
+          existingCurrentGameweek,
+          incomingRound: round,
+        });
+        return {
+          currentGameweek: existingCurrentGameweek,
+          lineupLockAt: seasonData.lineupLockAt ?? null,
+          lineupLockGameweek: positiveInt(seasonData.lineupLockGameweek) ?? null,
+          lineupLockSource: seasonData.lineupLockSource ?? null,
+        };
+      }
       updates.currentGameweek = round;
     }
 

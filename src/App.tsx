@@ -1,11 +1,14 @@
 import React from 'react';
 import { FantasyProvider } from './context/FantasyContext';
 import { MobileShell } from './components/common/MobileShell';
+import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 
 export default function App() {
   return (
-    <FantasyProvider>
-      <MobileShell />
-    </FantasyProvider>
+    <AppErrorBoundary>
+      <FantasyProvider>
+        <MobileShell />
+      </FantasyProvider>
+    </AppErrorBoundary>
   );
 }

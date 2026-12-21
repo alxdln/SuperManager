@@ -7,6 +7,7 @@ import { RewardPopupModal } from './RewardPopupModal';
 import { BETA_FEATURES } from '../../config/betaFlags';
 import { formatCurrency } from '../../utils/scoringEngine';
 import { SplashScreen } from './SplashScreen';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   Shield,
   Users,
@@ -20,30 +21,30 @@ import {
   Database,
 } from 'lucide-react';
 
-const CreatorDashboardView = React.lazy(() =>
+const CreatorDashboardView = lazyWithRetry(() =>
   import('../creator/CreatorDashboardView').then((m) => ({ default: m.CreatorDashboardView }))
 );
-const AdminDashboardModal = React.lazy(() =>
+const AdminDashboardModal = lazyWithRetry(() =>
   import('../admin/AdminDashboardModal').then((m) => ({ default: m.AdminDashboardModal }))
 );
-const SuperPredictorAndRewardsView = React.lazy(() =>
+const SuperPredictorAndRewardsView = lazyWithRetry(() =>
   import('../rewards/SuperPredictorAndRewardsView').then((m) => ({
     default: m.SuperPredictorAndRewardsView,
   }))
 );
-const LiveMatchdayView = React.lazy(() =>
+const LiveMatchdayView = lazyWithRetry(() =>
   import('../live/LiveMatchdayView').then((m) => ({ default: m.LiveMatchdayView }))
 );
-const TransferMarketView = React.lazy(() =>
+const TransferMarketView = lazyWithRetry(() =>
   import('../market/TransferMarketView').then((m) => ({ default: m.TransferMarketView }))
 );
-const LeaderboardView = React.lazy(() =>
+const LeaderboardView = lazyWithRetry(() =>
   import('../leaderboard/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
 );
-const TacticalPitchView = React.lazy(() =>
+const TacticalPitchView = lazyWithRetry(() =>
   import('../squad/TacticalPitchView').then((m) => ({ default: m.TacticalPitchView }))
 );
-const AuthAndSettingsModal = React.lazy(() =>
+const AuthAndSettingsModal = lazyWithRetry(() =>
   import('../auth/AuthAndSettingsModal').then((m) => ({ default: m.AuthAndSettingsModal }))
 );
 
