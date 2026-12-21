@@ -856,8 +856,10 @@ export const placeMarketOffer = onCall<
           tx,
           firestore,
           [
-            { uid, squadSnap: buyerSquadSnap },
-            ...(hasRealSeller ? [{ uid: listing.sellerId, squadSnap: sellerSquadSnap }] : []),
+            { uid, squadSnap: buyerSquadSnap, userSnap: buyerUserSnap },
+            ...(hasRealSeller
+              ? [{ uid: listing.sellerId, squadSnap: sellerSquadSnap, userSnap: sellerUserSnap }]
+              : []),
           ],
           'market_clause'
         ),
@@ -1337,8 +1339,10 @@ export const acceptMarketOffer = onCall<
       tx,
       firestore,
       [
-        { uid: listing.sellerId, squadSnap: sellerSquadSnap },
-        ...(isRealBuyer ? [{ uid: buyerId, squadSnap: buyerSquadSnap }] : []),
+        { uid: listing.sellerId, squadSnap: sellerSquadSnap, userSnap: sellerUserSnap },
+        ...(isRealBuyer
+          ? [{ uid: buyerId, squadSnap: buyerSquadSnap, userSnap: buyerUserSnap }]
+          : []),
       ],
       'market_accept'
     );
@@ -1804,7 +1808,7 @@ export const sellPlayerInstantToLeague = onCall<
         prepareLockedLineupSnapshotsInTx(
           tx,
           firestore,
-          [{ uid, squadSnap }],
+          [{ uid, squadSnap, userSnap }],
           'market_instant_sell'
         ),
       ]);
@@ -2190,13 +2194,21 @@ export async function settleExpiredMarketAuctions(
 
       const playersMap = await loadPlayersInTx(tx, firestore, Array.from(allPlayerIdsSet));
 
-      const snapshotEntries: Array<{ uid: string; squadSnap: FirebaseFirestore.DocumentSnapshot | null }> =
-        candidateUids.map((bId, idx) => ({
-          uid: bId,
-          squadSnap: candidateSquadSnaps[idx],
-        }));
+      const snapshotEntries: Array<{
+        uid: string;
+        squadSnap: FirebaseFirestore.DocumentSnapshot | null;
+        userSnap?: FirebaseFirestore.DocumentSnapshot | null;
+      }> = candidateUids.map((bId, idx) => ({
+        uid: bId,
+        squadSnap: candidateSquadSnaps[idx],
+        userSnap: candidateUserSnaps[idx],
+      }));
       if (hasRealSeller) {
-        snapshotEntries.push({ uid: listing.sellerId, squadSnap: sellerSquadSnap });
+        snapshotEntries.push({
+          uid: listing.sellerId,
+          squadSnap: sellerSquadSnap,
+          userSnap: sellerUserSnap,
+        });
       }
 
       const applyFrozenSnapshots = await prepareLockedLineupSnapshotsInTx(

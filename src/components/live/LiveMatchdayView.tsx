@@ -14,6 +14,7 @@ import {
   Users,
   Sparkles,
   AlertTriangle,
+  Info,
   Lock,
   Trophy,
 } from 'lucide-react';
@@ -229,6 +230,7 @@ export const LiveMatchdayView: React.FC = () => {
     clubs,
     squad,
     squadPointsMatchday,
+    isLineupLocked,
     isOverdraftPenalized,
     demoEvents,
     demoEventsByPlayer,
@@ -616,6 +618,19 @@ export const LiveMatchdayView: React.FC = () => {
               Contul tău are sold negativ. Punctele jucătorilor și ale echipei sunt blocate și nu se acordă în clasamentul live sau general până când soldul nu revine pe plus înainte de salvarea etapei!
             </p>
           </div>
+        </div>
+      )}
+
+      {isLineupLocked && !isOverdraftPenalized && user.budget < 0 && (
+        <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-start gap-2.5 shadow-sm">
+          <div className="p-1.5 rounded-xl bg-sky-500/20 text-sky-400 shrink-0 mt-0.5">
+            <Info className="w-4 h-4" />
+          </div>
+          <p className="text-xs text-slate-200 leading-relaxed">
+            Sold negativ pentru etapa următoare (
+            <span className="font-bold text-amber-300">{formatCurrency(user.budget)}</span>
+            ): revino pe plus înainte de startul etapei următoare. Punctele etapei curente nu sunt afectate.
+          </p>
         </div>
       )}
 

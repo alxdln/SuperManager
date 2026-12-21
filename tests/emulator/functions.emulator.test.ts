@@ -7859,6 +7859,367 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(newsSnap.docs[0].data().amount, 700_000);
     });
   });
+
+  describe('Overdraft evaluat strict la blocarea etapei (isOverdraftAtLock)', () => {
+    const buildOverdraftTeam = (prefix: string) => [
+      { id: `${prefix}_gk`, position: 'GK' as const },
+      { id: `${prefix}_d1`, position: 'DEF' as const },
+      { id: `${prefix}_d2`, position: 'DEF' as const },
+      { id: `${prefix}_d3`, position: 'DEF' as const },
+      { id: `${prefix}_d4`, position: 'DEF' as const },
+      { id: `${prefix}_m1`, position: 'MID' as const },
+      { id: `${prefix}_m2`, position: 'MID' as const },
+      { id: `${prefix}_m3`, position: 'MID' as const },
+      { id: `${prefix}_f1`, position: 'FWD' as const },
+      { id: `${prefix}_f2`, position: 'FWD' as const },
+      { id: `${prefix}_f3`, position: 'FWD' as const },
+    ];
+
+    it('POZITIV: manager pe + la blocare (lockedBudget: 500.000, isOverdraftAtLock: false) care ajunge pe - (-300.000) primește normal punctele', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${AUTH_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const tag = `ovf_pos_${Date.now()}`;
+      const pass = 'SuperTest!2026';
+      const gw = 24;
+
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+      const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
+      const joinLeagueFn = httpsCallable<any, any>(clientFunctions, 'joinLeagueByCode');
+      const createListingFn = httpsCallable<any, any>(clientFunctions, 'createMarketListing');
+      const placeOfferFn = httpsCallable<any, any>(clientFunctions, 'placeMarketOffer');
+      const finalizeFn = httpsCallable<any, any>(clientFunctions, 'finalizeMatchdayScores');
+
+      // Manager A (admin + cumparator) & Manager Seller (vanzator cu clauza 800.000)
+      const emailA = `${tag}_a@supermanager.ro`;
+      const credA = await createUserWithEmailAndPassword(clientAuth, emailA, pass);
+      const uidA = credA.user.uid;
+      await grantAdminRole(uidA, emailA);
+      await initUserFn({ name: 'Overdraft Plus A', teamName: 'OvfPlus FC' });
+      const lgRes = await createLeagueFn({
+        name: `Liga Overdraft Pos ${tag}`,
+        startingBudget: 5_000_000,
+        maxSameClubPlayers: 11,
+      });
+      const lgId = lgRes.data.league.id;
+      const lgCode = lgRes.data.league.code;
+
+      const emailSeller = `${tag}_s@supermanager.ro`;
+      const credSeller = await createUserWithEmailAndPassword(clientAuth, emailSeller, pass);
+      const uidSeller = credSeller.user.uid;
+      await initUserFn({ name: 'Seller Plus', teamName: 'Seller Plus FC' });
+      await joinLeagueFn({ code: lgCode });
+
+      const teamA = buildOverdraftTeam(`${tag}_a`);
+      const teamS = buildOverdraftTeam(`${tag}_s`);
+      const pTargetId = `${tag}_target_mid`;
+
+      await Promise.all([
+        ...teamA.map((p) =>
+          adminDb.collection('all_players').doc(p.id).set({
+            id: p.id,
+            name: p.id,
+            clubId: p.id === `${tag}_a_m1` ? 'uta' : 'cfr',
+            position: p.position,
+            marketValue: 500_000,
+            isActive: true,
+          })
+        ),
+        ...teamS.map((p) =>
+          adminDb.collection('all_players').doc(p.id).set({
+            id: p.id,
+            name: p.id,
+            clubId: 'fcsb',
+            position: p.position,
+            marketValue: 500_000,
+            isActive: true,
+          })
+        ),
+        adminDb.collection('all_players').doc(pTargetId).set({
+          id: pTargetId,
+          name: 'Jucator Scump',
+          clubId: 'dinamo',
+          position: 'MID',
+          marketValue: 500_000,
+          isActive: true,
+        }),
+      ]);
+
+      await seedManagerSquadWithOwnershipRest({
+        leagueId: lgId,
+        uid: uidA,
+        clearLeagueOwnershipFirst: true,
+        formation: '4-3-3',
+        startingSlots: {
+          gk: `${tag}_a_gk`,
+          lb: `${tag}_a_d1`,
+          lcb: `${tag}_a_d2`,
+          rcb: `${tag}_a_d3`,
+          rb: `${tag}_a_d4`,
+          lcm: `${tag}_a_m1`,
+          cm: `${tag}_a_m2`,
+          rcm: `${tag}_a_m3`,
+          lw: `${tag}_a_f1`,
+          st: `${tag}_a_f2`,
+          rw: `${tag}_a_f3`,
+        },
+        benchPlayerIds: [],
+        captainPlayerId: `${tag}_a_f2`,
+      });
+
+      await seedManagerSquadWithOwnershipRest({
+        leagueId: lgId,
+        uid: uidSeller,
+        clearLeagueOwnershipFirst: false,
+        formation: '4-3-3',
+        startingSlots: {
+          gk: `${tag}_s_gk`,
+          lb: `${tag}_s_d1`,
+          lcb: `${tag}_s_d2`,
+          rcb: `${tag}_s_d3`,
+          rb: `${tag}_s_d4`,
+          lcm: `${tag}_s_m1`,
+          cm: `${tag}_s_m2`,
+          rcm: `${tag}_s_m3`,
+          lw: `${tag}_s_f1`,
+          st: `${tag}_s_f2`,
+          rw: `${tag}_s_f3`,
+        },
+        benchPlayerIds: [pTargetId],
+        captainPlayerId: `${tag}_s_f2`,
+      });
+
+      // Seller listeaza pTargetId cu clauza 800.000 €
+      await signInWithEmailAndPassword(clientAuth, emailSeller, pass);
+      const listRes = await createListingFn({
+        playerId: pTargetId,
+        minAskingPrice: 800_000,
+      });
+      assert.equal(listRes.data.ok, true);
+
+      // Blocam etapa 24 si setam bugetul lui Manager A la +500.000 € INAINTE de transfer
+      await adminDb.collection('app_settings').doc('season').set(
+        {
+          currentGameweek: gw,
+          lineupLockGameweek: gw,
+          lineupLockAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+          lineupsFrozenForGameweek: null,
+        },
+        { merge: true }
+      );
+      await adminDb.collection('users').doc(uidA).set({ budget: 500_000 }, { merge: true });
+
+      // Manager A cumpara jucatorul pentru 800.000 € -> bugetul ajunge la -300.000 €,
+      // dar snapshot-ul creat de prepareLockedLineupSnapshotsInTx trebuie sa inghete lockedBudget: 500.000!
+      await signInWithEmailAndPassword(clientAuth, emailA, pass);
+      const offerRes = await placeOfferFn({
+        itemId: listRes.data.listing.id,
+        offerAmount: 800_000,
+      });
+      assert.equal(offerRes.data.ok, true);
+      assert.equal(offerRes.data.newBudget, -300_000);
+
+      const frozenSnapA = await adminDb
+        .collection('gameweek_lineups')
+        .doc(`gw_${gw}`)
+        .collection('lineups')
+        .doc(uidA)
+        .get();
+      assert.equal(frozenSnapA.exists, true);
+      assert.equal(frozenSnapA.data()?.lockedBudget, 500_000);
+      assert.equal(frozenSnapA.data()?.isOverdraftAtLock, false);
+
+      // Finalizare meci pentru titularul lui A (uta, 90 min -> 14p)
+      const finRes = await finalizeFn({
+        fixtureId: `fix_gw${gw}_${Date.now()}`,
+        gameweek: gw,
+        homeClubId: 'uta',
+        awayClubId: 'otelul',
+        homeScore: 0,
+        awayScore: 0,
+        playersData: [
+          {
+            id: `${tag}_a_m1`,
+            name: 'Titular A',
+            clubId: 'uta',
+            position: 'MID',
+            minutesPlayed: 90,
+            isStarter: true,
+          },
+        ],
+      });
+      assert.equal(finRes.data.success, true);
+
+      const scoreDocA = await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(uidA)
+        .get();
+      assert.equal(scoreDocA.data()?.pointsMatchday, 14);
+      assert.equal(scoreDocA.data()?.isOverdraftPenalized, false);
+
+      const memberDocA = await adminDb.collection('league_members').doc(`${lgId}_${uidA}`).get();
+      assert.equal(memberDocA.data()?.matchdayPoints, 14);
+    });
+
+    it('NEGATIV: manager pe - la blocare (lockedBudget: -200.000, isOverdraftAtLock: true) care vinde ulterior (+400.000) rămâne penalizat cu 0p', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${AUTH_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const lineupMod: any = await import(new URL('../../functions/lib/lineup.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+      const { runScheduledLineupLockSnapshot } = lineupMod;
+
+      const tag = `ovf_neg_${Date.now()}`;
+      const pass = 'SuperTest!2026';
+      const gw = 25;
+
+      const initUserFn = httpsCallable<any, any>(clientFunctions, 'initializeUserAccount');
+      const createLeagueFn = httpsCallable<any, any>(clientFunctions, 'createLeague');
+      const joinLeagueFn = httpsCallable<any, any>(clientFunctions, 'joinLeagueByCode');
+      const sellInstantFn = httpsCallable<any, any>(clientFunctions, 'sellPlayerInstantToLeague');
+      const finalizeFn = httpsCallable<any, any>(clientFunctions, 'finalizeMatchdayScores');
+
+      const emailAdmin = `${tag}_adm@supermanager.ro`;
+      const credAdmin = await createUserWithEmailAndPassword(clientAuth, emailAdmin, pass);
+      const uidAdmin = credAdmin.user.uid;
+      await grantAdminRole(uidAdmin, emailAdmin);
+      await initUserFn({ name: 'Admin Ovf Neg', teamName: 'Admin Ovf FC' });
+      const lgRes = await createLeagueFn({
+        name: `Liga Overdraft Neg ${tag}`,
+        startingBudget: 5_000_000,
+        maxSameClubPlayers: 11,
+      });
+      const lgId = lgRes.data.league.id;
+      const lgCode = lgRes.data.league.code;
+
+      const emailB = `${tag}_b@supermanager.ro`;
+      const credB = await createUserWithEmailAndPassword(clientAuth, emailB, pass);
+      const uidB = credB.user.uid;
+      await initUserFn({ name: 'Overdraft Minus B', teamName: 'OvfMinus FC' });
+      await joinLeagueFn({ code: lgCode });
+
+      const teamB = buildOverdraftTeam(`${tag}_b`);
+      const pSellBId = `${tag}_b_bench_sell`;
+
+      await Promise.all([
+        ...teamB.map((p) =>
+          adminDb.collection('all_players').doc(p.id).set({
+            id: p.id,
+            name: p.id,
+            clubId: p.id === `${tag}_b_m1` ? 'farul' : 'cfr',
+            position: p.position,
+            marketValue: 500_000,
+            isActive: true,
+          })
+        ),
+        adminDb.collection('all_players').doc(pSellBId).set({
+          id: pSellBId,
+          name: 'Jucator Vandut B',
+          clubId: 'rapid',
+          position: 'MID',
+          marketValue: 600_000,
+          isActive: true,
+        }),
+      ]);
+
+      await seedManagerSquadWithOwnershipRest({
+        leagueId: lgId,
+        uid: uidB,
+        clearLeagueOwnershipFirst: true,
+        formation: '4-3-3',
+        startingSlots: {
+          gk: `${tag}_b_gk`,
+          lb: `${tag}_b_d1`,
+          lcb: `${tag}_b_d2`,
+          rcb: `${tag}_b_d3`,
+          rb: `${tag}_b_d4`,
+          lcm: `${tag}_b_m1`,
+          cm: `${tag}_b_m2`,
+          rcm: `${tag}_b_m3`,
+          lw: `${tag}_b_f1`,
+          st: `${tag}_b_f2`,
+          rw: `${tag}_b_f3`,
+        },
+        benchPlayerIds: [pSellBId],
+        captainPlayerId: `${tag}_b_f2`,
+      });
+
+      // Setam bugetul lui B la -200.000 € si blocam etapa 25
+      await adminDb.collection('users').doc(uidB).set({ budget: -200_000 }, { merge: true });
+      await adminDb.collection('app_settings').doc('season').set(
+        {
+          currentGameweek: gw,
+          lineupLockGameweek: gw,
+          lineupLockAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+          lineupsFrozenForGameweek: null,
+        },
+        { merge: true }
+      );
+
+      // Jobul programat ingheata loturile cu bugetul curent (-200.000 € -> isOverdraftAtLock: true)
+      const lockRes = await runScheduledLineupLockSnapshot(Date.now(), adminDb);
+      assert.equal(lockRes.skipped, false);
+      assert.equal(lockRes.gameweek, gw);
+
+      const frozenSnapB = await adminDb
+        .collection('gameweek_lineups')
+        .doc(`gw_${gw}`)
+        .collection('lineups')
+        .doc(uidB)
+        .get();
+      assert.equal(frozenSnapB.exists, true);
+      assert.equal(frozenSnapB.data()?.lockedBudget, -200_000);
+      assert.equal(frozenSnapB.data()?.isOverdraftAtLock, true);
+
+      // Manager B vinde jucatorul de pe banca pentru +600.000 € -> bugetul ajunge la +400.000 €!
+      await signInWithEmailAndPassword(clientAuth, emailB, pass);
+      const sellRes = await sellInstantFn({ playerId: pSellBId });
+      assert.equal(sellRes.data.ok, true);
+      assert.equal(sellRes.data.newBudget, 400_000);
+
+      // Admin finalizeaza meciul titularului lui B (farul, 90 min) -> trebuie sa primeasca 0p (penalizat)!
+      await signInWithEmailAndPassword(clientAuth, emailAdmin, pass);
+      const finRes = await finalizeFn({
+        fixtureId: `fix_gw${gw}_${Date.now()}`,
+        gameweek: gw,
+        homeClubId: 'farul',
+        awayClubId: 'iasi',
+        homeScore: 0,
+        awayScore: 0,
+        playersData: [
+          {
+            id: `${tag}_b_m1`,
+            name: 'Titular B',
+            clubId: 'farul',
+            position: 'MID',
+            minutesPlayed: 90,
+            isStarter: true,
+          },
+        ],
+      });
+      assert.equal(finRes.data.success, true);
+
+      const scoreDocB = await adminDb
+        .collection('gameweek_results')
+        .doc(`gw_${gw}`)
+        .collection('scores')
+        .doc(uidB)
+        .get();
+      assert.equal(scoreDocB.data()?.pointsMatchday, 0);
+      assert.equal(scoreDocB.data()?.isOverdraftPenalized, true);
+
+      const memberDocB = await adminDb.collection('league_members').doc(`${lgId}_${uidB}`).get();
+      assert.equal(memberDocB.data()?.matchdayPoints, 0);
+    });
+  });
 });
 
 

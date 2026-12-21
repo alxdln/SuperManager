@@ -194,6 +194,53 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
   );
   const lockedGameweek =
     seasonLockInfo.lineupLockGameweek ?? seasonLockInfo.currentGameweek ?? null;
+  const effectiveGameweek =
+    seasonLockInfo.currentGameweek ?? currentRound ?? seasonLockInfo.lineupLockGameweek ?? null;
+  const effectiveGw = effectiveGameweek ?? 0;
+
+  const [lockedLineupOverdraftState, setLockedLineupOverdraftState] = useState<{
+    gw: number | null;
+    exists: boolean;
+    isOverdraftAtLock: boolean | null;
+  }>({
+    gw: null,
+    exists: false,
+    isOverdraftAtLock: null,
+  });
+
+  useEffect(() => {
+    if (!isLineupLocked || effectiveGw <= 0 || !user.id || !auth.currentUser) {
+      setLockedLineupOverdraftState({ gw: null, exists: false, isOverdraftAtLock: null });
+      return;
+    }
+
+    const lineupRef = doc(db, 'gameweek_lineups', `gw_${effectiveGw}`, 'lineups', user.id);
+    const unsubscribe = onSnapshot(
+      lineupRef,
+      (snap) => {
+        if (!snap.exists()) {
+          setLockedLineupOverdraftState({
+            gw: effectiveGw,
+            exists: false,
+            isOverdraftAtLock: null,
+          });
+          return;
+        }
+        const data = snap.data();
+        setLockedLineupOverdraftState({
+          gw: effectiveGw,
+          exists: true,
+          isOverdraftAtLock:
+            typeof data?.isOverdraftAtLock === 'boolean' ? data.isOverdraftAtLock : null,
+        });
+      },
+      (err) => {
+        console.warn('[useSquadDomain] Eroare abonare gameweek_lineups:', err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [isLineupLocked, effectiveGw, user.id]);
 
   // Sincronizare lot per utilizator din Firestore (squads/{user.id}) si izolare la schimbarea contului
   useEffect(() => {
@@ -449,9 +496,17 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
   const maxOverdraftLimit = useMemo(() => Math.round(squadMarketValue * 0.3), [squadMarketValue]);
   const minAllowedBalance = useMemo(() => -maxOverdraftLimit, [maxOverdraftLimit]);
   const isBudgetNegative = user.budget < 0;
-  const isOverdraftPenalized = isBudgetNegative;
-
-  const effectiveGameweek = seasonLockInfo.currentGameweek ?? currentRound ?? null;
+  const isOverdraftPenalized = useMemo(() => {
+    if (!isLineupLocked) {
+      return isBudgetNegative;
+    }
+    if (lockedLineupOverdraftState.gw === effectiveGw && lockedLineupOverdraftState.exists) {
+      return typeof lockedLineupOverdraftState.isOverdraftAtLock === 'boolean'
+        ? lockedLineupOverdraftState.isOverdraftAtLock
+        : false;
+    }
+    return isBudgetNegative;
+  }, [isLineupLocked, isBudgetNegative, lockedLineupOverdraftState, effectiveGw]);
 
   const rawSquadPointsMatchday = useMemo(() => {
     let pts = 0;

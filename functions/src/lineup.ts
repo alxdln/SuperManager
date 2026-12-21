@@ -25,6 +25,8 @@ export interface FrozenGameweekLineup {
   formation: string;
   startingSlots: Record<string, string | null>;
   captainPlayerId: string | null;
+  lockedBudget: number;
+  isOverdraftAtLock: boolean;
   frozenAt: string;
   source: string;
 }
@@ -157,7 +159,8 @@ function buildSnapshotPayloadFromSquad(
   gameweek: number,
   squadData: FirebaseFirestore.DocumentData,
   frozenAt: string,
-  source: string
+  source: string,
+  lockedBudget = 0
 ): FrozenGameweekLineup {
   const rawSlots =
     squadData?.startingSlots &&
@@ -170,6 +173,9 @@ function buildSnapshotPayloadFromSquad(
     startingSlots[k] = typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
   }
 
+  const normalizedLockedBudget =
+    typeof lockedBudget === 'number' && Number.isFinite(lockedBudget) ? lockedBudget : 0;
+
   return {
     userId: uid,
     leagueId: typeof squadData?.leagueId === 'string' ? squadData.leagueId : '',
@@ -180,6 +186,8 @@ function buildSnapshotPayloadFromSquad(
       typeof squadData?.captainPlayerId === 'string' && squadData.captainPlayerId.trim().length > 0
         ? squadData.captainPlayerId.trim()
         : null,
+    lockedBudget: normalizedLockedBudget,
+    isOverdraftAtLock: normalizedLockedBudget < 0,
     frozenAt,
     source,
   };
@@ -204,6 +212,7 @@ export async function ensureLineupSnapshot(
     firestore?: FirebaseFirestore.Firestore;
     preReadSquadSnap?: FirebaseFirestore.DocumentSnapshot | null;
     preReadSnapshotSnap?: FirebaseFirestore.DocumentSnapshot | null;
+    preReadUserSnap?: FirebaseFirestore.DocumentSnapshot | null;
     nowIso?: string;
   }
 ): Promise<FrozenGameweekLineup | null> {
@@ -218,21 +227,31 @@ export async function ensureLineupSnapshot(
     const firestore = dbOrTx;
     const lineupRef = getGameweekLineupRef(firestore, gameweek, uid);
     const squadRef = firestore.collection('squads').doc(uid);
+    const userRef = firestore.collection('users').doc(uid);
 
     return firestore.runTransaction(async (tx) => {
-      const [lineupSnap, squadSnap] = await Promise.all([tx.get(lineupRef), tx.get(squadRef)]);
+      const [lineupSnap, squadSnap, userSnap] = await Promise.all([
+        tx.get(lineupRef),
+        tx.get(squadRef),
+        options?.preReadUserSnap !== undefined
+          ? Promise.resolve(options.preReadUserSnap)
+          : tx.get(userRef),
+      ]);
       if (lineupSnap.exists) {
         return lineupSnap.data() as FrozenGameweekLineup;
       }
       if (!squadSnap.exists) {
         return null;
       }
+      const userData = userSnap && userSnap.exists ? userSnap.data() || {} : {};
+      const lockedBudget = typeof userData.budget === 'number' ? userData.budget : 0;
       const payload = buildSnapshotPayloadFromSquad(
         uid,
         gameweek,
         squadSnap.data() || {},
         nowIso,
-        source
+        source,
+        lockedBudget
       );
       tx.set(lineupRef, payload);
       return payload;
@@ -243,6 +262,7 @@ export async function ensureLineupSnapshot(
   const firestore = options?.firestore || db();
   const lineupRef = getGameweekLineupRef(firestore, gameweek, uid);
   const squadRef = firestore.collection('squads').doc(uid);
+  const userRef = firestore.collection('users').doc(uid);
 
   const snapshotSnap =
     options?.preReadSnapshotSnap !== undefined
@@ -253,21 +273,29 @@ export async function ensureLineupSnapshot(
     return snapshotSnap.data() as FrozenGameweekLineup;
   }
 
-  const squadSnap =
+  const [squadSnap, userSnap] = await Promise.all([
     options?.preReadSquadSnap !== undefined
-      ? options.preReadSquadSnap
-      : await tx.get(squadRef);
+      ? Promise.resolve(options.preReadSquadSnap)
+      : tx.get(squadRef),
+    options?.preReadUserSnap !== undefined
+      ? Promise.resolve(options.preReadUserSnap)
+      : tx.get(userRef),
+  ]);
 
   if (!squadSnap || !squadSnap.exists) {
     return null;
   }
+
+  const userData = userSnap && userSnap.exists ? userSnap.data() || {} : {};
+  const lockedBudget = typeof userData.budget === 'number' ? userData.budget : 0;
 
   const payload = buildSnapshotPayloadFromSquad(
     uid,
     gameweek,
     squadSnap.data() || {},
     nowIso,
-    source
+    source,
+    lockedBudget
   );
   tx.set(lineupRef, payload);
   return payload;
@@ -282,14 +310,32 @@ export async function ensureLineupSnapshot(
 export async function prepareLockedLineupSnapshotsInTx(
   tx: FirebaseFirestore.Transaction,
   firestore: FirebaseFirestore.Firestore,
-  entries: Array<{ uid: string; squadSnap: FirebaseFirestore.DocumentSnapshot | null }>,
+  entries: Array<{
+    uid: string;
+    squadSnap: FirebaseFirestore.DocumentSnapshot | null;
+    userSnap?: FirebaseFirestore.DocumentSnapshot | null;
+  }>,
   source = 'market_transfer',
   nowMs = Date.now()
 ): Promise<(nowIso: string, onlyUids?: Set<string>) => void> {
-  const uniqueByUid = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+  const uniqueByUid = new Map<
+    string,
+    {
+      squadSnap: FirebaseFirestore.DocumentSnapshot;
+      userSnap?: FirebaseFirestore.DocumentSnapshot | null;
+    }
+  >();
   for (const entry of entries) {
-    if (entry.uid && entry.squadSnap && entry.squadSnap.exists && !uniqueByUid.has(entry.uid)) {
-      uniqueByUid.set(entry.uid, entry.squadSnap);
+    if (entry.uid && entry.squadSnap && entry.squadSnap.exists) {
+      const existing = uniqueByUid.get(entry.uid);
+      if (!existing) {
+        uniqueByUid.set(entry.uid, {
+          squadSnap: entry.squadSnap,
+          ...(entry.userSnap !== undefined ? { userSnap: entry.userSnap } : {}),
+        });
+      } else if (existing.userSnap === undefined && entry.userSnap !== undefined) {
+        existing.userSnap = entry.userSnap;
+      }
     }
   }
 
@@ -313,14 +359,20 @@ export async function prepareLockedLineupSnapshotsInTx(
   const pendingToCreate: Array<{
     uid: string;
     squadSnap: FirebaseFirestore.DocumentSnapshot;
+    userSnap?: FirebaseFirestore.DocumentSnapshot | null;
     lineupSnap: FirebaseFirestore.DocumentSnapshot;
   }> = [];
 
   uids.forEach((uid, idx) => {
     const lineupSnap = existingLineupSnaps[idx];
-    const squadSnap = uniqueByUid.get(uid)!;
+    const entry = uniqueByUid.get(uid)!;
     if (!lineupSnap.exists) {
-      pendingToCreate.push({ uid, squadSnap, lineupSnap });
+      pendingToCreate.push({
+        uid,
+        squadSnap: entry.squadSnap,
+        ...(entry.userSnap !== undefined ? { userSnap: entry.userSnap } : {}),
+        lineupSnap,
+      });
     }
   });
 
@@ -328,17 +380,29 @@ export async function prepareLockedLineupSnapshotsInTx(
     return () => {};
   }
 
+  const missingUserItems = pendingToCreate.filter((item) => item.userSnap === undefined);
+  if (missingUserItems.length > 0) {
+    const userRefs = missingUserItems.map((item) => firestore.collection('users').doc(item.uid));
+    const fetchedUserSnaps = await tx.getAll(...userRefs);
+    missingUserItems.forEach((item, idx) => {
+      item.userSnap = fetchedUserSnaps[idx];
+    });
+  }
+
   return (nowIso: string, onlyUids?: Set<string>) => {
     for (const item of pendingToCreate) {
       if (onlyUids && !onlyUids.has(item.uid)) {
         continue;
       }
+      const userData = item.userSnap && item.userSnap.exists ? item.userSnap.data() || {} : {};
+      const lockedBudget = typeof userData.budget === 'number' ? userData.budget : 0;
       const payload = buildSnapshotPayloadFromSquad(
         item.uid,
         gw,
         item.squadSnap.data() || {},
         nowIso,
-        source
+        source,
+        lockedBudget
       );
       tx.set(getGameweekLineupRef(firestore, gw, item.uid), payload);
     }
@@ -639,17 +703,23 @@ export async function runScheduledLineupLockSnapshot(
   const CHUNK_SIZE = 400;
   for (let i = 0; i < missingDocs.length; i += CHUNK_SIZE) {
     const chunk = missingDocs.slice(i, i + CHUNK_SIZE);
+    const userRefs = chunk.map((squadDoc) => firestore.collection('users').doc(squadDoc.id));
+    const userSnaps = userRefs.length > 0 ? await firestore.getAll(...userRefs) : [];
     const batch = firestore.batch();
-    for (const squadDoc of chunk) {
+    chunk.forEach((squadDoc, idx) => {
+      const userSnap = userSnaps[idx];
+      const userData = userSnap && userSnap.exists ? userSnap.data() || {} : {};
+      const lockedBudget = typeof userData.budget === 'number' ? userData.budget : 0;
       const payload = buildSnapshotPayloadFromSquad(
         squadDoc.id,
         gw,
         squadDoc.data() || {},
         nowIso,
-        'scheduled_lock'
+        'scheduled_lock',
+        lockedBudget
       );
       batch.create(lineupsCol.doc(squadDoc.id), payload);
-    }
+    });
 
     try {
       await batch.commit();

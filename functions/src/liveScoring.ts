@@ -2627,7 +2627,10 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
 
         const resolvedManagers = affectedManagers.map((m) => {
           const userData = userById.get(m.managerUid) || {};
-          const isOverdraft = typeof userData.budget === 'number' && userData.budget < 0;
+          const isOverdraft =
+            typeof m.sData?.isOverdraftAtLock === 'boolean'
+              ? m.sData.isOverdraftAtLock
+              : typeof userData.budget === 'number' && userData.budget < 0;
           const awardedPoints = isOverdraft ? 0 : m.matchPointsForManager;
           const leagueId = m.sData.leagueId || userData.leagueId || null;
           return {
