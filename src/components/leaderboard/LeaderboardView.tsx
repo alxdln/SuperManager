@@ -8,7 +8,14 @@ import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
 import { ManagerSeasonStatsModal } from './ManagerSeasonStatsModal';
 import { PlayerDetailModal } from '../player/PlayerDetailModal';
 import { AnimatedScoreBadge } from '../common/AnimatedScoreBadge';
-import { Trophy, Medal, Copy, Check, ChevronRight, X, UserPlus, RefreshCw, Users, Star } from 'lucide-react';
+import { Trophy, Medal, Copy, Check, ChevronRight, X, UserPlus, RefreshCw, Users, Star, Search } from 'lucide-react';
+
+const normalizeSearchText = (value: string): string =>
+  value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
 
 export const LeaderboardView: React.FC = () => {
   const {
@@ -31,6 +38,8 @@ export const LeaderboardView: React.FC = () => {
   const [viewType, setViewType] = useState<'general' | 'topPlayers' | 'superliga'>('general');
   const [topSortBy, setTopSortBy] = useState<'points' | 'avg' | 'value'>('points');
   const [topPosFilter, setTopPosFilter] = useState<PlayerPosition | 'ALL'>('ALL');
+  const [searchInput, setSearchInput] = useState<string>('');
+  const [appliedSearchQuery, setAppliedSearchQuery] = useState<string>('');
   const [visibleCount, setVisibleCount] = useState<number>(15);
   const [selectedPlayerForDetail, setSelectedPlayerForDetail] = useState<Player | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -82,8 +91,21 @@ export const LeaderboardView: React.FC = () => {
   };
 
   const sortedTopPlayers = useMemo(() => {
+    const activeQuery = topPosFilter === 'ALL' ? normalizeSearchText(appliedSearchQuery) : '';
     return players
-      .filter((p) => topPosFilter === 'ALL' || p.position === topPosFilter)
+      .filter((p) => {
+        if (topPosFilter !== 'ALL' && p.position !== topPosFilter) {
+          return false;
+        }
+        if (!activeQuery) return true;
+        const club = resolveClub(p.clubId);
+        return (
+          normalizeSearchText(p.name || '').includes(activeQuery) ||
+          normalizeSearchText(club?.name || '').includes(activeQuery) ||
+          normalizeSearchText(club?.shortName || '').includes(activeQuery) ||
+          normalizeSearchText(p.clubId || '').includes(activeQuery)
+        );
+      })
       .sort((a, b) => {
         if (topSortBy === 'avg') {
           return (
@@ -102,11 +124,23 @@ export const LeaderboardView: React.FC = () => {
           (b.marketValue || 0) - (a.marketValue || 0)
         );
       });
-  }, [players, topPosFilter, topSortBy]);
+  }, [players, clubs, topPosFilter, topSortBy, appliedSearchQuery]);
+
+  const handleTopSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setAppliedSearchQuery(searchInput.trim());
+    setVisibleCount(15);
+  };
+
+  const handleClearTopSearch = () => {
+    setSearchInput('');
+    setAppliedSearchQuery('');
+    setVisibleCount(15);
+  };
 
   useEffect(() => {
     setVisibleCount(15);
-  }, [topSortBy, topPosFilter, viewType]);
+  }, [topSortBy, topPosFilter, appliedSearchQuery, viewType]);
 
   useEffect(() => {
     if (viewType !== 'topPlayers') return;
@@ -423,8 +457,51 @@ export const LeaderboardView: React.FC = () => {
             ))}
           </div>
 
+          {topPosFilter === 'ALL' && (
+            <form onSubmit={handleTopSearchSubmit} className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setSearchInput(nextVal);
+                    if (!nextVal.trim() && appliedSearchQuery) {
+                      setAppliedSearchQuery('');
+                      setVisibleCount(15);
+                    }
+                  }}
+                  placeholder="Caută jucător sau echipă..."
+                  className="w-full py-2 pl-3 pr-8 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500/60 transition-colors"
+                />
+                {searchInput.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearTopSearch}
+                    aria-label="Golește căutarea"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="shrink-0 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Caută</span>
+              </button>
+            </form>
+          )}
+
           <div className="space-y-2">
-            {visibleTopPlayers.map((p, idx) => {
+            {visibleTopPlayers.length === 0 ? (
+              <div className="p-6 rounded-2xl bg-slate-900/60 border border-dashed border-slate-800 text-center text-xs text-slate-400">
+                Niciun jucător găsit pentru această căutare.
+              </div>
+            ) : (
+              visibleTopPlayers.map((p, idx) => {
               const club = resolveClub(p.clubId);
               const posBadge = getPositionBadge(p.position);
               const avgVal = getPlayerAvgPoints(p);
@@ -528,7 +605,8 @@ export const LeaderboardView: React.FC = () => {
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
 
           {visibleCount < sortedTopPlayers.length && (
