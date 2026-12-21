@@ -2484,7 +2484,11 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
       assert.equal(finRes.data.finalizedPlayerPoints['p_part_sub_in'], 24);
       const subInSnap = await getDoc(doc(clientDb, 'all_players', 'p_part_sub_in'));
       assert.equal(subInSnap.data()?.lastMatchDetails?.contextualPoints?.starter, 1);
-      assert.equal(subInSnap.data()?.lastMatchDetails?.detailedStats, undefined);
+      assert.deepEqual(subInSnap.data()?.lastMatchDetails?.detailedStats, {
+        goals: 0,
+        assists: 0,
+        ownGoals: 0,
+      });
 
       // Jucatorul fara formation_position + type_id=12 intrat 20': NU e titular (+1p, NU +5p)
       // +1p rezerva +2p (20 min) -15p infrangere -5p gol primit = -17p
@@ -8218,6 +8222,107 @@ describe('Cloud Functions (Gen 2) Emulator Integration Tests', () => {
 
       const memberDocB = await adminDb.collection('league_members').doc(`${lgId}_${uidB}`).get();
       assert.equal(memberDocB.data()?.matchdayPoints, 0);
+    });
+  });
+
+  describe('Izolare detailedStats între etape (mergeFields în finalizeMatchdayScores)', () => {
+    it('POZITIV: golul din Etapa 19 NU se scurge în lastMatchDetails.detailedStats din Etapa 20 (și rămâne în matchHistory)', async () => {
+      process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${FIRESTORE_PORT}`;
+      process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${AUTH_PORT}`;
+      process.env.GCLOUD_PROJECT = PROJECT_ID;
+
+      const indexMod: any = await import(new URL('../../functions/lib/index.js', import.meta.url).href);
+      const adminDb = indexMod.adminDb;
+
+      const tag = `dstats_${Date.now()}`;
+      const pass = 'SuperTest!2026';
+      const emailAdmin = `${tag}_adm@supermanager.ro`;
+      const credAdmin = await createUserWithEmailAndPassword(clientAuth, emailAdmin, pass);
+      await grantAdminRole(credAdmin.user.uid, emailAdmin);
+
+      const finalizeFn = httpsCallable<any, any>(clientFunctions, 'finalizeMatchdayScores');
+      const clubTag = `club_${tag}`;
+      const playerId = `${tag}_scorer`;
+
+      await adminDb.collection('all_players').doc(playerId).set({
+        id: playerId,
+        name: 'Jucator Fara Scurgeri',
+        clubId: clubTag,
+        position: 'FWD',
+        marketValue: 500_000,
+        pointsTotal: 0,
+        pointsMatchday: 0,
+        isActive: true,
+      });
+
+      // Etapa 19: marchează 1 gol (type_id 52) + 1 assist (type_id 79)
+      const fin19 = await finalizeFn({
+        fixtureId: `fix_19_${tag}`,
+        gameweek: 19,
+        homeClubId: clubTag,
+        awayClubId: `${clubTag}_opp19`,
+        homeScore: 2,
+        awayScore: 0,
+        playersData: [
+          {
+            id: playerId,
+            name: 'Jucator Fara Scurgeri',
+            clubId: clubTag,
+            position: 'FWD',
+            minutesPlayed: 90,
+            isStarter: true,
+            sportmonksDetails: [
+              { type_id: 52, data: { value: 1 } },
+              { type_id: 79, data: { value: 1 } },
+            ],
+          },
+        ],
+      });
+      assert.equal(fin19.data.success, true);
+
+      const after19 = (await adminDb.collection('all_players').doc(playerId).get()).data();
+      assert.equal(after19?.lastMatchDetails?.gameweek, 19);
+      assert.equal(after19?.lastMatchDetails?.detailedStats?.goals, 1);
+      assert.equal(after19?.lastMatchDetails?.detailedStats?.assists, 1);
+      assert.equal(after19?.lastMatchDetails?.detailedStats?.ownGoals, 0);
+
+      // Etapa 20: joacă 90 min FĂRĂ gol și FĂRĂ assist (doar pase reușite 116)
+      const fin20 = await finalizeFn({
+        fixtureId: `fix_20_${tag}`,
+        gameweek: 20,
+        homeClubId: clubTag,
+        awayClubId: `${clubTag}_opp20`,
+        homeScore: 0,
+        awayScore: 0,
+        playersData: [
+          {
+            id: playerId,
+            name: 'Jucator Fara Scurgeri',
+            clubId: clubTag,
+            position: 'FWD',
+            minutesPlayed: 90,
+            isStarter: true,
+            sportmonksDetails: [
+              { type_id: 80, data: { value: 25 } },
+              { type_id: 116, data: { value: 20 } },
+            ],
+          },
+        ],
+      });
+      assert.equal(fin20.data.success, true);
+
+      const after20 = (await adminDb.collection('all_players').doc(playerId).get()).data();
+      assert.equal(after20?.lastMatchDetails?.gameweek, 20);
+      assert.equal(after20?.lastMatchDetails?.detailedStats?.goals, 0);
+      assert.equal(after20?.lastMatchDetails?.detailedStats?.assists, 0);
+      assert.equal(after20?.lastMatchDetails?.detailedStats?.ownGoals, 0);
+      assert.equal(after20?.lastMatchDetails?.detailedStats?.passesCompleted, 20);
+
+      const hist19 = (after20?.matchHistory || []).find((m: any) => m.matchday === 19);
+      assert.ok(hist19);
+      assert.equal(hist19.goals, 1);
+      assert.equal(hist19.assists, 1);
+      assert.equal(hist19.ownGoals, 0);
     });
   });
 });

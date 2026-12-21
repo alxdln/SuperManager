@@ -166,12 +166,15 @@ function extractRealDetailedStatsServer(
   details: Array<{ type_id: number; data?: { value?: any }; value?: any }>
 ): Record<string, number> | null {
   if (!Array.isArray(details) || details.length === 0) return null;
-  const stats: Record<string, number> = {};
+  const stats: Record<string, number> = { goals: 0, assists: 0, ownGoals: 0 };
   const add = (key: string, val: number) => {
     if (val > 0) {
       stats[key] = (stats[key] || 0) + val;
     }
   };
+
+  let goals52 = 0;
+  let goals111 = 0;
 
   const hasPrimaryTackle = details.some((d) => Number(d?.type_id) === 27267);
   const hasPrimaryInterception = details.some((d) => Number(d?.type_id) === 100);
@@ -181,7 +184,10 @@ function extractRealDetailedStatsServer(
     if (!Number.isFinite(val) || val <= 0) continue;
     switch (Number(item.type_id)) {
       case 52:
-        add('goals', val);
+        goals52 += val;
+        break;
+      case 111:
+        goals111 += val;
         break;
       case SPORTMONKS_OWN_GOAL_TYPE_ID:
         add('ownGoals', val);
@@ -244,7 +250,9 @@ function extractRealDetailedStatsServer(
     }
   }
 
-  return Object.keys(stats).length > 0 ? stats : null;
+  stats.goals = Math.max(goals52, goals111);
+
+  return stats;
 }
 
 interface BuiltFixturePlayerStats {
@@ -2476,9 +2484,11 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
           finalizedAt: nowIso,
           events: Array.isArray(player.events) ? player.events : [],
         };
-        if (realDetailedStats) {
-          newLastMatchDetails.detailedStats = realDetailedStats;
-        }
+        newLastMatchDetails.detailedStats = realDetailedStats || {
+          goals: 0,
+          assists: 0,
+          ownGoals: 0,
+        };
 
         const playerPayload: Record<string, any> = {
           id: player.id,
@@ -2523,12 +2533,13 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
         });
 
         for (const { player, playerPayload } of playedUpdates) {
+          const mergeFields = Object.keys(playerPayload);
           const allPlayerRef = db.collection('all_players').doc(player.id);
-          writeOps.push((b) => b.set(allPlayerRef, playerPayload, { merge: true }));
+          writeOps.push((b) => b.set(allPlayerRef, playerPayload, { mergeFields }));
 
           if (existingCustomIds.has(player.id)) {
             const customPlayerRef = db.collection('custom_players').doc(player.id);
-            writeOps.push((b) => b.set(customPlayerRef, playerPayload, { merge: true }));
+            writeOps.push((b) => b.set(customPlayerRef, playerPayload, { mergeFields }));
           }
         }
       }

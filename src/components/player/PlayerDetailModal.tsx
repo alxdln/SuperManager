@@ -39,19 +39,25 @@ interface FormMatchBar {
 }
 
 const SoccerBallIcon: React.FC<{ variant: 'goal' | 'ownGoal' }> = ({ variant }) => {
-  const fillColor = variant === 'ownGoal' ? '#ef4444' : '#facc15';
+  const strokeColor = variant === 'ownGoal' ? '#ef4444' : '#facc15';
   return (
     <svg
       viewBox="0 0 24 24"
-      className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+      fill="none"
+      className="w-4 h-4 sm:w-[19px] sm:h-[19px] shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
       aria-hidden="true"
     >
-      <circle cx="12" cy="12" r="10" fill={fillColor} stroke="#0f172a" strokeWidth="1.8" />
-      <polygon points="12,7.2 16.4,10.4 14.7,15.5 9.3,15.5 7.6,10.4" fill="#0f172a" />
+      <circle cx="12" cy="12" r="9.5" stroke={strokeColor} strokeWidth="1.65" />
+      <polygon
+        points="12,7.8 16,10.7 14.5,15.4 9.5,15.4 8,10.7"
+        stroke={strokeColor}
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
       <path
-        d="M12 2.4V7.2M21.2 9.4L16.4 10.4M17.8 20L14.7 15.5M6.2 20L9.3 15.5M2.8 9.4L7.6 10.4"
-        stroke="#0f172a"
-        strokeWidth="1.5"
+        d="M12 7.8V2.5M16 10.7L21 9.1M14.5 15.4L17.6 19.7M9.5 15.4L6.4 19.7M8 10.7L3 9.1"
+        stroke={strokeColor}
+        strokeWidth="1.65"
         strokeLinecap="round"
       />
     </svg>
@@ -61,28 +67,27 @@ const SoccerBallIcon: React.FC<{ variant: 'goal' | 'ownGoal' }> = ({ variant }) 
 const FootballBootIcon: React.FC = () => (
   <svg
     viewBox="0 0 24 24"
-    className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+    fill="none"
+    className="w-4 h-4 sm:w-[19px] sm:h-[19px] shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
     aria-hidden="true"
   >
     <path
-      d="M4 6.5C4 5.7 4.7 5 5.5 5H9.2C9.8 5 10.3 5.4 10.5 6L11.4 9.2C12 11 13.7 12.1 15.8 12.4L19.6 13C20.9 13.2 21.8 14.3 21.8 15.6C21.8 16.7 20.9 17.5 19.8 17.5H4.8C4.3 17.5 4 17.1 4 16.6V6.5Z"
+      d="M4.2 6.2C4.2 5.4 4.8 4.8 5.6 4.8H8.8C9.5 4.8 10.1 5.2 10.3 5.9L11.2 8.7C11.9 10.7 13.5 11.9 15.7 12.2L19.4 12.8C20.9 13 22 14.2 22 15.7C22 16.9 21 17.8 19.8 17.8H4.9C4.4 17.8 4.2 17.4 4.2 16.9V6.2Z"
       fill="#facc15"
       stroke="#0f172a"
-      strokeWidth="1.6"
+      strokeWidth="1.15"
       strokeLinejoin="round"
     />
     <path
-      d="M5.5 17.5V20M9.8 17.5V20M14.5 17.5V20M19 17.5V20"
-      stroke="#facc15"
-      strokeWidth="2.1"
-      strokeLinecap="round"
-    />
-    <path
-      d="M5.5 17.5V20M9.8 17.5V20M14.5 17.5V20M19 17.5V20"
+      d="M12.3 10.4L14.1 9.8M13.6 11.6L15.3 11"
       stroke="#0f172a"
-      strokeWidth="1"
+      strokeWidth="1.1"
       strokeLinecap="round"
     />
+    <rect x="4.8" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
+    <rect x="9.6" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
+    <rect x="14.4" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
+    <rect x="18.8" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
   </svg>
 );
 
