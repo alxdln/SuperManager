@@ -362,7 +362,11 @@ export const TransferMarketView: React.FC = () => {
         <span className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider block">
           Buget Disponibil
         </span>
-        <span className="text-2xl font-black font-mono text-emerald-400 mt-0.5 block tracking-tight">
+        <span
+          className={`text-2xl font-black font-mono mt-0.5 block tracking-tight ${
+            user.budget < 0 ? 'text-rose-400' : 'text-emerald-400'
+          }`}
+        >
           {formatFullCurrency(user.budget)}
         </span>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-[11px] text-slate-400">

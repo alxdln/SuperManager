@@ -7,6 +7,12 @@ import { DemoMatchSaveModal } from './DemoMatchSaveModal';
 import { ManagerSquadModal } from '../leaderboard/ManagerSquadModal';
 import { AnimatedScoreBadge } from '../common/AnimatedScoreBadge';
 import {
+  SoccerBallIcon,
+  FootballBootIcon,
+  CardIcon,
+  getCanonicalMatchEventDisplay,
+} from '../common/FootballIcons';
+import {
   Activity,
   Flame,
   Clock,
@@ -59,11 +65,13 @@ const isSportmonksPreMatch = (match: any): boolean => {
 
 const formatSportmonksMatchEvent = (ev: any): {
   minuteLabel: string;
+  icon?: React.ReactNode;
   label: string;
   badge: string;
   labelClass: string;
   badgeClass: string;
   detailText: string;
+  assistPlayer?: string;
 } => {
   const typeId = Number(ev?.type_id);
   const rawCode = String(ev?.type?.code || ev?.type?.developer_name || '').toLowerCase();
@@ -84,7 +92,8 @@ const formatSportmonksMatchEvent = (ev: any): {
   ) {
     return {
       minuteLabel,
-      label: '⚽ Autogol',
+      icon: <SoccerBallIcon variant="ownGoal" className="w-3.5 h-3.5" />,
+      label: 'Autogol',
       badge: 'AUTOGOL',
       labelClass: 'text-rose-300',
       badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
@@ -115,7 +124,8 @@ const formatSportmonksMatchEvent = (ev: any): {
   ) {
     return {
       minuteLabel,
-      label: '⚽ Gol (Penalty)',
+      icon: <SoccerBallIcon variant="goal" className="w-3.5 h-3.5" />,
+      label: 'Gol',
       badge: 'PEN',
       labelClass: 'text-emerald-300',
       badgeClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
@@ -130,15 +140,13 @@ const formatSportmonksMatchEvent = (ev: any): {
   ) {
     return {
       minuteLabel,
-      label: '⚽ Gol',
+      icon: <SoccerBallIcon variant="goal" className="w-3.5 h-3.5" />,
+      label: 'Gol',
       badge: 'GOL',
       labelClass: 'text-emerald-300',
       badgeClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
-      detailText: primaryPlayer
-        ? relatedPlayer
-          ? `${primaryPlayer} (assist: ${relatedPlayer})`
-          : primaryPlayer
-        : 'Jucător',
+      detailText: primaryPlayer || 'Jucător',
+      assistPlayer: relatedPlayer || undefined,
     };
   }
 
@@ -161,22 +169,16 @@ const formatSportmonksMatchEvent = (ev: any): {
     rawCode.includes('yellowred') ||
     rawCode.includes('yellow-red') ||
     rawName.includes('2nd yellow') ||
-    rawName.includes('second yellow')
+    rawName.includes('second yellow') ||
+    typeId === 20 ||
+    rawCode === 'redcard' ||
+    rawName === 'redcard' ||
+    rawName.includes('red card')
   ) {
     return {
       minuteLabel,
-      label: '🟨🟥 Al 2-lea Galben',
-      badge: 'ROȘU',
-      labelClass: 'text-rose-300',
-      badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
-      detailText: primaryPlayer || 'Jucător',
-    };
-  }
-
-  if (typeId === 20 || rawCode === 'redcard' || rawName === 'redcard' || rawName.includes('red card')) {
-    return {
-      minuteLabel,
-      label: '🟥 Cartonaș Roșu',
+      icon: <CardIcon variant="red" />,
+      label: 'Cartonaș roșu',
       badge: 'ROȘU',
       labelClass: 'text-rose-300',
       badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
@@ -192,7 +194,8 @@ const formatSportmonksMatchEvent = (ev: any): {
   ) {
     return {
       minuteLabel,
-      label: '🟨 Cartonaș Galben',
+      icon: <CardIcon variant="yellow" />,
+      label: 'Cartonaș galben',
       badge: 'GALBEN',
       labelClass: 'text-amber-300',
       badgeClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
@@ -201,20 +204,19 @@ const formatSportmonksMatchEvent = (ev: any): {
   }
 
   if (typeId === 10 || rawCode === 'var' || rawName === 'var' || rawName.includes('var')) {
-    const varExtra = String(ev?.addition || ev?.info || '').trim();
     return {
       minuteLabel,
       label: '📺 VAR',
       badge: 'VAR',
       labelClass: 'text-indigo-300',
       badgeClass: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30',
-      detailText: [primaryPlayer, varExtra].filter(Boolean).join(' · ') || 'Verificare VAR',
+      detailText: primaryPlayer || 'Verificare VAR',
     };
   }
 
   return {
     minuteLabel,
-    label: ev?.type?.name || 'Eveniment',
+    label: 'Eveniment',
     badge: 'INFO',
     labelClass: 'text-slate-200',
     badgeClass: 'bg-slate-800 text-slate-300 border border-slate-700',
@@ -227,8 +229,10 @@ export const LiveMatchdayView: React.FC = () => {
     user,
     fixtures,
     players,
+    allPlayers,
     clubs,
     squad,
+    frozenMatchdayLineup,
     squadPointsMatchday,
     isLineupLocked,
     isOverdraftPenalized,
@@ -302,15 +306,29 @@ export const LiveMatchdayView: React.FC = () => {
   const homeClub = resolveClub(selectedFixture?.homeClubId);
   const awayClub = resolveClub(selectedFixture?.awayClubId);
 
-  // Map of all players by ID
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  // Rezolvăm jucătorii din allPlayers cu fallback/prioritate din players (ca să găsim și jucătorii vânduți după lock)
+  const playerByIdMap = useMemo(() => {
+    const map = new Map<string, Player>();
+    allPlayers.forEach((p) => map.set(p.id, p));
+    players.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [allPlayers, players]);
 
-  // Find user's starters
-  const starterIds = Object.values(squad.startingSlots).filter(Boolean) as string[];
-  const starterPlayers = starterIds.map((id) => playerMap.get(id)).filter(Boolean) as Player[];
+  const matchdayStartingSlots =
+    isLineupLocked && frozenMatchdayLineup
+      ? frozenMatchdayLineup.startingSlots
+      : squad.startingSlots;
+  const matchdayCaptainId =
+    isLineupLocked && frozenMatchdayLineup
+      ? frozenMatchdayLineup.captainPlayerId
+      : squad.captainPlayerId;
+
+  // Find user's starters (din snapshot-ul înghețat dacă etapa e blocată)
+  const starterIds = Object.values(matchdayStartingSlots).filter(Boolean) as string[];
+  const starterPlayers = starterIds.map((id) => playerByIdMap.get(id)).filter(Boolean) as Player[];
 
   // Find user's bench players
-  const benchPlayers = squad.benchPlayerIds.map((id) => playerMap.get(id)).filter(Boolean) as Player[];
+  const benchPlayers = squad.benchPlayerIds.map((id) => playerByIdMap.get(id)).filter(Boolean) as Player[];
 
   const effectiveGameweek = currentSeasonGameweek ?? currentRound ?? null;
 
@@ -321,20 +339,18 @@ export const LiveMatchdayView: React.FC = () => {
     [sportmonksActiveMatches, fixtures]
   );
 
-  const playerByIdMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
-
   const membersForMatchday = useMemo(() => {
     return leagueMembers.map((member) => {
       const lineupSlots =
         member.startingLineup && member.startingLineup.length > 0
           ? member.startingLineup
           : member.id === user.id
-          ? Object.entries(squad.startingSlots)
+          ? Object.entries(matchdayStartingSlots)
               .filter(([, pId]) => Boolean(pId))
               .map(([slotLabel, pId]) => ({
                 slotLabel: slotLabel.toUpperCase(),
                 playerId: pId!,
-                isCaptain: squad.captainPlayerId === pId,
+                isCaptain: matchdayCaptainId === pId,
               }))
           : [];
 
@@ -377,8 +393,8 @@ export const LiveMatchdayView: React.FC = () => {
   }, [
     leagueMembers,
     user.id,
-    squad.startingSlots,
-    squad.captainPlayerId,
+    matchdayStartingSlots,
+    matchdayCaptainId,
     isOverdraftPenalized,
     playerByIdMap,
     fixtures,
@@ -414,7 +430,7 @@ export const LiveMatchdayView: React.FC = () => {
     const fixture = getPlayerFixture(p.clubId);
     const isFinishedCaptain =
       starterIds.includes(p.id) &&
-      squad.captainPlayerId === p.id &&
+      matchdayCaptainId === p.id &&
       Boolean(fixture?.isFinished);
     return isFinishedCaptain ? basePts * 2 : basePts;
   };
@@ -429,7 +445,7 @@ export const LiveMatchdayView: React.FC = () => {
       }
       return a.name.localeCompare(b.name);
     });
-  }, [starterPlayers, sportmonksScores, fixtures, effectiveGameweek, sportmonksActiveMatches, isOverdraftPenalized]);
+  }, [starterPlayers, sportmonksScores, fixtures, effectiveGameweek, sportmonksActiveMatches, isOverdraftPenalized, matchdayCaptainId]);
 
   // Sortare Rezerve descrescător după puncte (sau alfabetic când soldul e negativ)
   const sortedBenchPlayers = useMemo(() => {
@@ -441,11 +457,11 @@ export const LiveMatchdayView: React.FC = () => {
       }
       return a.name.localeCompare(b.name);
     });
-  }, [benchPlayers, sportmonksScores, fixtures, effectiveGameweek, sportmonksActiveMatches, isOverdraftPenalized]);
+  }, [benchPlayers, sportmonksScores, fixtures, effectiveGameweek, sportmonksActiveMatches, isOverdraftPenalized, matchdayCaptainId]);
 
   // Render a player card inside the "Jucătorii Tăi" section
   const renderPlayerRow = (player: Player, isStarter: boolean, rankIndex?: number) => {
-    const isCaptain = squad.captainPlayerId === player.id;
+    const isCaptain = matchdayCaptainId === player.id;
     const playerClub = resolveClub(player.clubId);
     const fixture = getPlayerFixture(player.clubId);
     const posFullName = fullPosMap[player.position];
@@ -483,14 +499,12 @@ export const LiveMatchdayView: React.FC = () => {
           });
         }}
         className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-          isCaptain
-            ? 'bg-gradient-to-r from-amber-950/30 via-slate-900 to-slate-900 border-amber-500/50 shadow-md hover:border-amber-400'
-            : isStarter
+          isStarter
             ? 'bg-slate-900/90 border-slate-800 hover:border-emerald-500/60 hover:bg-slate-800/80'
             : 'bg-slate-900/60 border-slate-800/70 hover:border-slate-700'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           {typeof rankIndex === 'number' && (
             <span
               className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-black text-[11px] shrink-0 ${
@@ -516,22 +530,27 @@ export const LiveMatchdayView: React.FC = () => {
               }}
             />
             {isCaptain && (
-              <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 font-black text-[9px] px-1.5 py-0.2 rounded-full shadow border border-amber-300">
-                👑 C
+              <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] flex items-center justify-center shadow border border-amber-200">
+                C
               </span>
             )}
           </div>
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            {/* Rândul 1: doar badge-ul de poziție */}
+            <div>
               <span className={`inline-flex items-center text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-lg border ${posStyle.bg} ${posStyle.text}`}>
                 {posFullName}
               </span>
-              <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate">{player.name}</span>
             </div>
 
-            {/* Match info row */}
-            <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-1 flex-wrap">
+            {/* Rândul 2: numele jucătorului */}
+            <span className="text-sm font-extrabold uppercase tracking-tight text-white truncate block">
+              {player.name}
+            </span>
+
+            {/* Rândul 3: meciul + scorul/ora */}
+            <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
               <span className="font-semibold text-slate-300">{playerClub?.shortName || player.clubId.toUpperCase()}</span>
               {fixture ? (
                 <>
@@ -608,7 +627,7 @@ export const LiveMatchdayView: React.FC = () => {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-black uppercase tracking-wider text-amber-300">
-                Avertisment Sold Negativ ({formatCurrency(user.budget)})
+                Avertisment Sold Negativ (<span className="text-rose-400">{formatCurrency(user.budget)}</span>)
               </span>
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
                 Puncte Înghețate în Clasament
@@ -628,7 +647,7 @@ export const LiveMatchdayView: React.FC = () => {
           </div>
           <p className="text-xs text-slate-200 leading-relaxed">
             Sold negativ pentru etapa următoare (
-            <span className="font-bold text-amber-300">{formatCurrency(user.budget)}</span>
+            <span className="font-bold text-rose-400">{formatCurrency(user.budget)}</span>
             ): revino pe plus înainte de startul etapei următoare. Punctele etapei curente nu sunt afectate.
           </p>
         </div>
@@ -746,15 +765,25 @@ export const LiveMatchdayView: React.FC = () => {
                             key={ev.id || eIdx}
                             className="text-[11px] text-slate-300 flex items-center justify-between gap-2"
                           >
-                            <span className="min-w-0 break-words leading-snug">
-                              <span className="font-mono text-slate-400 mr-1.5">
+                            <span className="min-w-0 break-words leading-snug inline-flex items-center flex-wrap gap-1">
+                              <span className="font-mono text-slate-400">
                                 {formatted.minuteLabel}
                               </span>
+                              {formatted.icon && (
+                                <span className="inline-flex items-center">{formatted.icon}</span>
+                              )}
                               <b className={`${formatted.labelClass} font-bold`}>
                                 {formatted.label}
                               </b>
-                              {' · '}
+                              <span aria-hidden="true">·</span>
                               <span className="text-slate-200">{formatted.detailText}</span>
+                              {formatted.assistPlayer && (
+                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                  (
+                                  <FootballBootIcon className="w-3.5 h-3.5" />
+                                  <span>Pasă de gol: {formatted.assistPlayer})</span>
+                                </span>
+                              )}
                             </span>
                             <span
                               className={`font-mono font-bold text-[9px] px-1.5 py-0.5 rounded shrink-0 ${formatted.badgeClass}`}
@@ -1146,8 +1175,8 @@ export const LiveMatchdayView: React.FC = () => {
                     {[...selectedFixture.events]
                       .sort((a, b) => b.minute - a.minute)
                       .map((ev) => {
-                      const isStarter = Object.values(squad.startingSlots).includes(ev.playerId);
-                      const isCaptain = squad.captainPlayerId === ev.playerId;
+                      const isStarter = Object.values(matchdayStartingSlots).includes(ev.playerId);
+                      const isCaptain = matchdayCaptainId === ev.playerId;
                       const ptsFinal = ev.pointsChange * (isCaptain && selectedFixture?.isFinished ? 2 : 1);
 
                       return (
@@ -1173,7 +1202,18 @@ export const LiveMatchdayView: React.FC = () => {
                                   </span>
                                 )}
                               </div>
-                              <p className="text-xs text-slate-300 mt-0.5">{ev.description}</p>
+                              {(() => {
+                                const evDisplay = getCanonicalMatchEventDisplay(ev.type) || {
+                                  label: 'Eveniment de joc',
+                                  labelClass: 'text-slate-300 font-semibold',
+                                };
+                                return (
+                                  <div className="flex items-center gap-1.5 text-xs mt-0.5">
+                                    {evDisplay.icon}
+                                    <span className={evDisplay.labelClass}>{evDisplay.label}</span>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
 
@@ -1368,9 +1408,11 @@ export const LiveMatchdayView: React.FC = () => {
                   <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
                     Ierarhie Etapă {effectiveGameweek ? `#${effectiveGameweek}` : ''}
                   </h4>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    {hasActiveLiveMatch ? '🔴 Live' : 'Oficial'}
-                  </span>
+                  {hasActiveLiveMatch && (
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      🔴 Live
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-2">

@@ -6,10 +6,10 @@ import { formatCurrency, getPositionBadge } from '../../utils/scoringEngine';
 import { useFantasy } from '../../context/FantasyContext';
 import { getPlayerDisplayAvatar } from '../../utils/playerAvatar';
 import { db } from '../../services/firebase/app';
+import { SoccerBallIcon, FootballBootIcon } from '../common/FootballIcons';
 import {
   X,
   ChevronLeft,
-  Flame,
   Award,
   TrendingUp,
   TrendingDown,
@@ -37,59 +37,6 @@ interface FormMatchBar {
   isUpcoming?: boolean;
   tooltip?: string;
 }
-
-const SoccerBallIcon: React.FC<{ variant: 'goal' | 'ownGoal' }> = ({ variant }) => {
-  const strokeColor = variant === 'ownGoal' ? '#ef4444' : '#facc15';
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      className="w-4 h-4 sm:w-[19px] sm:h-[19px] shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9.5" stroke={strokeColor} strokeWidth="1.65" />
-      <polygon
-        points="12,7.8 16,10.7 14.5,15.4 9.5,15.4 8,10.7"
-        stroke={strokeColor}
-        strokeWidth="1.65"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 7.8V2.5M16 10.7L21 9.1M14.5 15.4L17.6 19.7M9.5 15.4L6.4 19.7M8 10.7L3 9.1"
-        stroke={strokeColor}
-        strokeWidth="1.65"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-};
-
-const FootballBootIcon: React.FC = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    className="w-4 h-4 sm:w-[19px] sm:h-[19px] shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-    aria-hidden="true"
-  >
-    <path
-      d="M4.2 6.2C4.2 5.4 4.8 4.8 5.6 4.8H8.8C9.5 4.8 10.1 5.2 10.3 5.9L11.2 8.7C11.9 10.7 13.5 11.9 15.7 12.2L19.4 12.8C20.9 13 22 14.2 22 15.7C22 16.9 21 17.8 19.8 17.8H4.9C4.4 17.8 4.2 17.4 4.2 16.9V6.2Z"
-      fill="#facc15"
-      stroke="#0f172a"
-      strokeWidth="1.15"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M12.3 10.4L14.1 9.8M13.6 11.6L15.3 11"
-      stroke="#0f172a"
-      strokeWidth="1.1"
-      strokeLinecap="round"
-    />
-    <rect x="4.8" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
-    <rect x="9.6" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
-    <rect x="14.4" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
-    <rect x="18.8" y="17.8" width="2.2" height="2.4" rx="0.7" fill="#facc15" stroke="#0f172a" strokeWidth="0.9" />
-  </svg>
-);
 
 const RecentFormBarChart: React.FC<{ matches: FormMatchBar[]; maxPersonalPoints: number }> = ({
   matches,
@@ -683,14 +630,10 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
 
             {/* Medie Puncte pe Etapă: fără zecimale, număr rotunjit */}
             <div className="p-3 bg-slate-800/60 rounded-2xl border border-slate-800">
-              <span className="text-[11px] text-slate-400 font-medium block leading-tight">Medie Pct. Etapă</span>
+              <span className="text-[11px] text-slate-400 font-medium block leading-tight">Medie Puncte</span>
               <span className="text-base font-bold font-mono text-amber-400 block mt-0.5">
                 {averageMatchdayPoints} pts
               </span>
-              <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1">
-                <Flame className="w-3 h-3 text-amber-400 shrink-0" />
-                <span className="truncate">{playedCount} meciuri</span>
-              </div>
             </div>
 
             {/* Puncte Totale */}
@@ -699,10 +642,6 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
               <span className="text-base font-bold font-mono text-white block mt-0.5">
                 {totalPointsDisplay} pts
               </span>
-              <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1">
-                <Award className="w-3 h-3 text-blue-400 shrink-0" />
-                <span>{playedCount} partide</span>
-              </div>
             </div>
           </div>
 

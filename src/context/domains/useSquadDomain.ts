@@ -3,7 +3,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { Fixture, Player, TacticalFormation, SquadState, UserProfile } from '../../types/football';
 import { FORMATIONS } from '../../data/formations';
 import { findPlayerFixture, resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
-import { STORAGE_KEY } from '../types';
+import { STORAGE_KEY, type FrozenMatchdayLineup } from '../types';
 import {
   auth,
   db,
@@ -34,6 +34,7 @@ const EMPTY_SQUAD: SquadState = {
 
 interface UseSquadDomainProps {
   players: Player[];
+  allPlayers?: Player[];
   user: UserProfile;
   setUser: React.Dispatch<React.SetStateAction<UserProfile>>;
   sportmonksScores: Map<number, number>;
@@ -47,6 +48,7 @@ interface UseSquadDomainProps {
 
 export function useSquadDomain({
   players,
+  allPlayers,
   user,
   setUser,
   sportmonksScores,
@@ -198,19 +200,26 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
     seasonLockInfo.currentGameweek ?? currentRound ?? seasonLockInfo.lineupLockGameweek ?? null;
   const effectiveGw = effectiveGameweek ?? 0;
 
-  const [lockedLineupOverdraftState, setLockedLineupOverdraftState] = useState<{
+  const [lockedLineupSnapshotState, setLockedLineupSnapshotState] = useState<{
     gw: number | null;
     exists: boolean;
     isOverdraftAtLock: boolean | null;
+    lineup: FrozenMatchdayLineup | null;
   }>({
     gw: null,
     exists: false,
     isOverdraftAtLock: null,
+    lineup: null,
   });
 
   useEffect(() => {
     if (!isLineupLocked || effectiveGw <= 0 || !user.id || !auth.currentUser) {
-      setLockedLineupOverdraftState({ gw: null, exists: false, isOverdraftAtLock: null });
+      setLockedLineupSnapshotState({
+        gw: null,
+        exists: false,
+        isOverdraftAtLock: null,
+        lineup: null,
+      });
       return;
     }
 
@@ -219,19 +228,44 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
       lineupRef,
       (snap) => {
         if (!snap.exists()) {
-          setLockedLineupOverdraftState({
+          setLockedLineupSnapshotState({
             gw: effectiveGw,
             exists: false,
             isOverdraftAtLock: null,
+            lineup: null,
           });
           return;
         }
         const data = snap.data();
-        setLockedLineupOverdraftState({
+        const rawFormation = typeof data?.formation === 'string' ? data.formation : '4-3-3';
+        const formation: TacticalFormation = FORMATIONS[rawFormation as TacticalFormation]
+          ? (rawFormation as TacticalFormation)
+          : '4-3-3';
+        const rawSlots =
+          data?.startingSlots &&
+          typeof data.startingSlots === 'object' &&
+          !Array.isArray(data.startingSlots)
+            ? (data.startingSlots as Record<string, unknown>)
+            : {};
+        const startingSlots: Record<string, string | null> = {};
+        for (const [k, v] of Object.entries(rawSlots)) {
+          startingSlots[k] = typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
+        }
+        const captainPlayerId =
+          typeof data?.captainPlayerId === 'string' && data.captainPlayerId.trim().length > 0
+            ? data.captainPlayerId.trim()
+            : null;
+
+        setLockedLineupSnapshotState({
           gw: effectiveGw,
           exists: true,
           isOverdraftAtLock:
             typeof data?.isOverdraftAtLock === 'boolean' ? data.isOverdraftAtLock : null,
+          lineup: {
+            formation,
+            startingSlots,
+            captainPlayerId,
+          },
         });
       },
       (err) => {
@@ -495,27 +529,38 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
   const squadMarketValue = squadTotalValue;
   const maxOverdraftLimit = useMemo(() => Math.round(squadMarketValue * 0.3), [squadMarketValue]);
   const minAllowedBalance = useMemo(() => -maxOverdraftLimit, [maxOverdraftLimit]);
+  const frozenMatchdayLineup = useMemo<FrozenMatchdayLineup | null>(() => {
+    if (!isLineupLocked) return null;
+    if (lockedLineupSnapshotState.gw === effectiveGw && lockedLineupSnapshotState.exists) {
+      return lockedLineupSnapshotState.lineup;
+    }
+    return null;
+  }, [isLineupLocked, lockedLineupSnapshotState, effectiveGw]);
+
   const isBudgetNegative = user.budget < 0;
   const isOverdraftPenalized = useMemo(() => {
     if (!isLineupLocked) {
       return isBudgetNegative;
     }
-    if (lockedLineupOverdraftState.gw === effectiveGw && lockedLineupOverdraftState.exists) {
-      return typeof lockedLineupOverdraftState.isOverdraftAtLock === 'boolean'
-        ? lockedLineupOverdraftState.isOverdraftAtLock
+    if (lockedLineupSnapshotState.gw === effectiveGw && lockedLineupSnapshotState.exists) {
+      return typeof lockedLineupSnapshotState.isOverdraftAtLock === 'boolean'
+        ? lockedLineupSnapshotState.isOverdraftAtLock
         : false;
     }
     return isBudgetNegative;
-  }, [isLineupLocked, isBudgetNegative, lockedLineupOverdraftState, effectiveGw]);
+  }, [isLineupLocked, isBudgetNegative, lockedLineupSnapshotState, effectiveGw]);
 
   const rawSquadPointsMatchday = useMemo(() => {
     let pts = 0;
-    const playerMap = new Map(players.map((p) => [p.id, p]));
-    const currentConfig = FORMATIONS[squad.formation];
+    const playerMap = new Map<string, Player>();
+    (allPlayers || players).forEach((p) => playerMap.set(p.id, p));
+    players.forEach((p) => playerMap.set(p.id, p));
+    const activeLineup = isLineupLocked && frozenMatchdayLineup ? frozenMatchdayLineup : squad;
+    const currentConfig = FORMATIONS[activeLineup.formation] || FORMATIONS['4-3-3'];
 
     let emptySlotsCount = 0;
     currentConfig.slots.forEach((slot) => {
-      const pId = squad.startingSlots[slot.slotId];
+      const pId = activeLineup.startingSlots[slot.slotId];
       if (!pId) {
         emptySlotsCount += 1;
       } else {
@@ -530,7 +575,7 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
             sportmonksActiveMatches,
           });
           const isFinishedCaptain =
-            squad.captainPlayerId === pId && Boolean(fixture?.isFinished);
+            activeLineup.captainPlayerId === pId && Boolean(fixture?.isFinished);
           pts += isFinishedCaptain ? playerPts * 2 : playerPts;
         }
       }
@@ -538,7 +583,17 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
 
     pts -= emptySlotsCount * 100;
     return pts;
-  }, [players, squad, sportmonksScores, fixtures, sportmonksActiveMatches, effectiveGameweek]);
+  }, [
+    players,
+    allPlayers,
+    squad,
+    isLineupLocked,
+    frozenMatchdayLineup,
+    sportmonksScores,
+    fixtures,
+    sportmonksActiveMatches,
+    effectiveGameweek,
+  ]);
 
   const squadPointsMatchday = useMemo(() => {
     if (isOverdraftPenalized) return 0;
@@ -887,6 +942,7 @@ const countSquadOwnedPlayers = (sq: SquadState): number => {
   return {
     squad,
     setSquad,
+    frozenMatchdayLineup,
     isLineupLocked,
     lineupLockAt: seasonLockInfo.lineupLockAt,
     lockedGameweek,

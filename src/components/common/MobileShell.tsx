@@ -284,7 +284,11 @@ export const MobileShell: React.FC = () => {
             {/* Quick budget chip */}
             <div
               onClick={() => setActiveTab('market')}
-              className="py-1 px-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono font-bold text-emerald-400 flex items-center gap-1 cursor-pointer hover:border-slate-700 transition-colors"
+              className={`py-1 px-2.5 rounded-xl border text-xs font-mono font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                user.budget < 0
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:border-rose-400/50'
+                  : 'bg-slate-900 border-slate-800 text-emerald-400 hover:border-slate-700'
+              }`}
             >
               <span>{formatCurrency(user.budget)}</span>
             </div>

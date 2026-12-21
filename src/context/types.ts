@@ -26,6 +26,12 @@ import {
 import type { DemoCompletedMatchData } from '../components/live/DemoMatchSaveModal';
 import type { StoredUserAccount, LeagueJoinRequest, UserRewardItem } from '../lib/firebase';
 
+export interface FrozenMatchdayLineup {
+  formation: TacticalFormation;
+  startingSlots: Record<string, string | null>;
+  captainPlayerId: string | null;
+}
+
 export interface FantasyContextType {
   // User & Auth
   user: UserProfile;
@@ -73,6 +79,7 @@ export interface FantasyContextType {
   // Players & Squad
   players: Player[];
   squad: SquadState;
+  frozenMatchdayLineup: FrozenMatchdayLineup | null;
   isLineupLocked: boolean;
   lineupLockAt: string | null;
   lockedGameweek: number | null;

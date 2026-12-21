@@ -335,7 +335,7 @@ export const TacticalPitchView: React.FC = () => {
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
             <span className="font-black uppercase tracking-wider text-amber-300 block">
-              Sold Negativ: {formatCurrency(user.budget)}
+              Sold Negativ: <span className="text-rose-400">{formatCurrency(user.budget)}</span>
             </span>
             <span className="text-slate-300 block mt-0.5 leading-relaxed">
               Poți intra în minus până la maxim 30% din valoarea lotului ({formatCurrency(minAllowedBalance)}). Pentru a primi puncte în clasamentul etapei, revino pe plus înainte de startul oficial al etapei când se salvează echipa pentru LIVE!

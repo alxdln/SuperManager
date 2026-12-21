@@ -18,6 +18,7 @@ import { LiveActionMinuteTracker } from '../../services/liveActionTracker';
 import { X, Activity, Flame, BookOpen, FileSpreadsheet, Lock } from 'lucide-react';
 import { GoogleSheetsExportModal } from '../common/GoogleSheetsExportModal';
 import { AnimatedScoreBadge } from '../common/AnimatedScoreBadge';
+import { getCanonicalMatchEventDisplay } from '../common/FootballIcons';
 import { CORVINUL_SPORTMONKS_PLAYER_MAP } from '../../data/superligaAll16ClubsPlayers';
 import { mapSportmonksTeamToClubId } from '../../services/liveFootballApis';
 import { resolvePlayerCurrentMatchdayPoints } from '../../utils/livePoints';
@@ -46,7 +47,7 @@ const posColorMap: Record<PlayerPosition, { bg: string; text: string }> = {
 
 // Titluri 100% în limba română pentru fiecare tip de eveniment (fără termeni în engleză)
 const RO_EVENT_TITLES: Record<string, string> = {
-  goal: 'Gol marcat',
+  goal: 'Gol',
   penalty_goal: 'Gol din penalty',
   own_goal: 'Autogol',
   assist: 'Pasă de gol',
@@ -81,8 +82,8 @@ const RO_EVENT_TITLES: Record<string, string> = {
   foul: 'Fault Comis',
   foul_drawn: 'Fault Obținut',
   penalty_conceded: 'Penalty comis',
-  yellow_card: 'Cartonaș Galben',
-  red_card: 'Cartonaș Roșu',
+  yellow_card: 'Cartonaș galben',
+  red_card: 'Cartonaș roșu',
   save: 'Paradă șut din afara careului',
   save_in_box: 'Paradă din Careu',
   penalty_save: 'Penalty apărat',
@@ -1022,71 +1023,16 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
     return [captainEvent, ...playerEvents];
   }, [hasCaptainBonusCard, playerEvents, player.id, player.name, player.clubId, basePoints]);
 
-  const getEventIcon = (type: MatchLiveEvent['type']) => {
-    switch (type) {
-      // Pase & Atac
-      case 'goal': return '⚽';
-      case 'own_goal': return '🥅';
-      case 'assist': return '🎯';
-      case 'shot_on_target': return '🔥';
-      case 'shot_missed': return '💨';
-      case 'key_pass': return '✨';
-      case 'pass_forward': return '↗️';
-      case 'long_pass': return '📡';
-      case 'cross_successful': return '💫';
-      case 'dribble_success': return '🕺';
-      case 'dispossessed': return '⚠️';
-      case 'pass_error': return '';
-      case 'big_chance_missed': return '😱';
-      case 'penalty_won': return '🌟';
-      case 'penalty_missed': return '🤦';
-
-      // Dueluri & Apărare
-      case 'tackle': return '🛡️';
-      case 'clearance': return '🥊';
-      case 'interception':
-      case 'recovery': return '🧱';
-      case 'shot_blocked': return '🛑';
-      case 'duel_won': return '💪';
-      case 'duel_lost': return '📉';
-      case 'aerial_won': return '🦘';
-      case 'aerial_lost': return '⬇️';
-      case 'goal_line_clearance': return '🏰';
-      case 'dribbled_past': return '🔄';
-      case 'error_lead_to_goal': return '💥';
-
-      // Disciplină
-      case 'foul': return '🚷';
-      case 'foul_drawn': return '🤕';
-      case 'penalty_conceded': return '⛔';
-      case 'yellow_card': return '🟨';
-      case 'red_card': return '🟥';
-
-      // Portar
-      case 'save':
-      case 'save_in_box':
-      case 'penalty_save': return '🧤';
-      case 'punch': return '👊';
-      case 'keeper_sweeper': return '🏃';
-      case 'high_claim': return '👐';
-      case 'clean_sheet_bonus': return '🏰';
-      case 'captain_bonus': return '👑';
-
-      // Meci
-      case 'match_won': return '🏆';
-      case 'match_draw': return '🤝';
-      case 'match_lost': return '💔';
-      case 'team_goal_scored': return '⚽';
-      case 'team_goal_conceded': return '💔';
-      case 'starter_bonus': return '⭐';
-      case 'substitute_in_bonus':
-      case 'sub_in':
-      case 'sub_out':
-        return '🔄';
-      case 'minutes_bonus': return '⏱️';
-
-      default: return '⚡';
+  const renderMatchTimelineEventDisplay = (
+    type: MatchEventType
+  ): { icon?: React.ReactNode; label: string } => {
+    const canonical = getCanonicalMatchEventDisplay(type);
+    if (canonical) {
+      return { icon: canonical.icon, label: canonical.label };
     }
+    return {
+      label: RO_EVENT_TITLES[type] || 'Acțiune de joc',
+    };
   };
 
   return (
@@ -1125,8 +1071,8 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   }}
                 />
                 {isCaptain && (
-                  <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 font-black text-[9px] px-1.5 py-0.2 rounded-full shadow-lg border border-amber-300">
-                    👑 C
+                  <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] flex items-center justify-center shadow-lg border border-amber-200">
+                    C
                   </span>
                 )}
               </div>
@@ -1286,12 +1232,19 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   </span>
                   {playerEventsWithCaptain.map((ev) => {
                     const eventPoints = ev.pointsChange;
-                    const eventTitle = (
-                      ev.title ||
-                      RO_EVENT_TITLES[ev.type] ||
-                      ev.description ||
-                      'Acțiune de Joc'
-                    ).replace(/\s*\([+-]?\d+\s*p(?:ts)?\)\s*$/i, '');
+                    const eventDisplay = renderMatchTimelineEventDisplay(ev.type);
+                    const eventTitle =
+                      ev.type === 'goal' ||
+                      ev.type === 'own_goal' ||
+                      ev.type === 'assist' ||
+                      ev.type === 'yellow_card' ||
+                      ev.type === 'red_card'
+                        ? eventDisplay.label
+                        : (
+                            ev.title ||
+                            RO_EVENT_TITLES[ev.type] ||
+                            'Acțiune de Joc'
+                          ).replace(/\s*\([+-]?\d+\s*p(?:ts)?\)\s*$/i, '');
                     return (
                       <div
                         key={ev.id}
@@ -1312,7 +1265,8 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                             {ev.minute >= 900 ? 'FINAL' : `${ev.minute}'`}
                           </span>
 
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex items-center gap-2">
+                            {eventDisplay.icon}
                             <h4 className="text-sm sm:text-base font-black text-white tracking-tight leading-snug">
                               {eventTitle}
                             </h4>
@@ -1366,6 +1320,7 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                   .sort((a, b) => b.minute - a.minute)
                   .map((ev) => {
                   const isThisPlayer = ev.playerId === player.id;
+                  const evDisplay = renderMatchTimelineEventDisplay(ev.type);
                   return (
                     <div
                       key={ev.id}
@@ -1376,10 +1331,14 @@ export const PlayerLiveStreamModal: React.FC<PlayerLiveStreamModalProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono text-xs font-bold text-amber-400 bg-slate-950 px-1.5 py-0.2 rounded border border-slate-800">
+                        <span className="font-mono text-xs font-bold text-amber-400 bg-slate-950 px-1.5 py-0.2 rounded border border-slate-800 shrink-0">
                           {ev.minute}&apos;
                         </span>
-                        <span className="truncate">{ev.description}</span>
+                        {evDisplay.icon}
+                        <span className="font-bold text-slate-100 shrink-0">{evDisplay.label}</span>
+                        {ev.playerName && (
+                          <span className="text-slate-300 truncate">· {ev.playerName}</span>
+                        )}
                       </div>
                       <span className="font-mono font-bold text-emerald-400 ml-2 shrink-0">
                         {ev.pointsChange >= 0 ? `+${ev.pointsChange}` : ev.pointsChange}p

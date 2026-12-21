@@ -23,7 +23,6 @@ export const LeaderboardView: React.FC = () => {
     isAdmin,
     leagueMembers,
     leagueSettings,
-    squadPointsMatchday,
     players,
     clubs,
     shortlistPlayerIds,
@@ -802,16 +801,6 @@ export const LeaderboardView: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-bold text-white truncate">{member.name}</span>
-                      {isMe && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500 text-slate-950">
-                          Tu
-                        </span>
-                      )}
-                      {isMe && squadPointsMatchday > 0 && (
-                        <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                          Live: {squadPointsMatchday}p
-                        </span>
-                      )}
                     </div>
                     <span className="text-[11px] text-slate-400 block truncate">{member.teamName}</span>
                     <span className="text-[10px] text-slate-500 font-mono">

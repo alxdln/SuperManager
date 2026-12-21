@@ -10,7 +10,7 @@ import {
   UserMinus,
   Copy,
   Check,
-  DollarSign,
+  Euro,
   Trophy,
 } from 'lucide-react';
 
@@ -545,7 +545,7 @@ export const ClubDashboardView: React.FC = () => {
           {/* Valoare lot */}
           <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800/90 shadow-inner">
             <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-bold uppercase tracking-wider mb-1">
-              <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+              <Euro className="w-3.5 h-3.5 text-emerald-400" />
               <span>Valoare Lot</span>
             </div>
             <span className="text-base sm:text-lg font-black font-mono text-emerald-400 block tracking-tight">
@@ -553,11 +553,11 @@ export const ClubDashboardView: React.FC = () => {
             </span>
           </div>
 
-          {/* Număr jucători lot */}
+          {/* Jucători lot */}
           <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800/90 shadow-inner">
             <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-bold uppercase tracking-wider mb-1">
               <Users className="w-3.5 h-3.5 text-blue-400" />
-              <span>Număr Jucători</span>
+              <span>Jucători</span>
             </div>
             <div className="flex items-baseline gap-1">
               <span className="text-base sm:text-lg font-black font-mono text-white">

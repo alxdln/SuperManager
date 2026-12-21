@@ -78,6 +78,7 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // 4. Squad Domain (Formations, starters, bench, captain, squad validation & points calculation)
   const squadDomain = useSquadDomain({
     players: adminDomain.players,
+    allPlayers: adminDomain.allPlayers,
     user: authDomain.user,
     setUser: authDomain.setUser,
     sportmonksScores: liveDomain.sportmonksScores,
@@ -248,6 +249,7 @@ export const FantasyProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     // Squad
     squad: squadDomain.squad,
+    frozenMatchdayLineup: squadDomain.frozenMatchdayLineup,
     isLineupLocked: squadDomain.isLineupLocked,
     lineupLockAt: squadDomain.lineupLockAt,
     lockedGameweek: squadDomain.lockedGameweek,
