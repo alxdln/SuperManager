@@ -225,7 +225,7 @@ export const MobileShell: React.FC = () => {
       >
         {/* Top App Bar Header */}
         <header
-          style={{ paddingTop: 'max(0.85rem, env(safe-area-inset-top))' }}
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 1rem)' }}
           className="shrink-0 sticky top-0 z-30 bg-[#161922]/95 backdrop-blur-md px-3.5 sm:px-4 pb-3 border-b border-slate-800/80 flex items-center justify-between gap-2.5 sm:gap-3"
         >
           {/* User profile trigger */}
