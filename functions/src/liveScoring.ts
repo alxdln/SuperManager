@@ -2443,6 +2443,7 @@ export async function executeFinalizeMatchdayScores(params: ExecuteFinalizeMatch
             points: player.lastMatchDetails.points ?? 0,
             goals: Number(player.lastMatchDetails.detailedStats?.goals || 0),
             assists: Number(player.lastMatchDetails.detailedStats?.assists || 0),
+            ownGoals: Number(player.lastMatchDetails.detailedStats?.ownGoals || 0),
             rating: totalFinalPoints > 30 ? 8.8 : totalFinalPoints > 15 ? 7.4 : 6.2,
             eventsSummary: `Puncte: ${player.lastMatchDetails.points ?? 0}p (${prevMinutes}')`,
           };

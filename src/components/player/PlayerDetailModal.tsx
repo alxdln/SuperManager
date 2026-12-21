@@ -31,9 +31,60 @@ interface FormMatchBar {
   opponent: string;
   opponentShort?: string;
   minutes?: number;
+  goals?: number;
+  assists?: number;
+  ownGoals?: number;
   isUpcoming?: boolean;
   tooltip?: string;
 }
+
+const SoccerBallIcon: React.FC<{ variant: 'goal' | 'ownGoal' }> = ({ variant }) => {
+  const fillColor = variant === 'ownGoal' ? '#ef4444' : '#facc15';
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" fill={fillColor} stroke="#0f172a" strokeWidth="1.8" />
+      <polygon points="12,7.2 16.4,10.4 14.7,15.5 9.3,15.5 7.6,10.4" fill="#0f172a" />
+      <path
+        d="M12 2.4V7.2M21.2 9.4L16.4 10.4M17.8 20L14.7 15.5M6.2 20L9.3 15.5M2.8 9.4L7.6 10.4"
+        stroke="#0f172a"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+const FootballBootIcon: React.FC = () => (
+  <svg
+    viewBox="0 0 24 24"
+    className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+    aria-hidden="true"
+  >
+    <path
+      d="M4 6.5C4 5.7 4.7 5 5.5 5H9.2C9.8 5 10.3 5.4 10.5 6L11.4 9.2C12 11 13.7 12.1 15.8 12.4L19.6 13C20.9 13.2 21.8 14.3 21.8 15.6C21.8 16.7 20.9 17.5 19.8 17.5H4.8C4.3 17.5 4 17.1 4 16.6V6.5Z"
+      fill="#facc15"
+      stroke="#0f172a"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M5.5 17.5V20M9.8 17.5V20M14.5 17.5V20M19 17.5V20"
+      stroke="#facc15"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+    />
+    <path
+      d="M5.5 17.5V20M9.8 17.5V20M14.5 17.5V20M19 17.5V20"
+      stroke="#0f172a"
+      strokeWidth="1"
+      strokeLinecap="round"
+    />
+  </svg>
+);
 
 const RecentFormBarChart: React.FC<{ matches: FormMatchBar[]; maxPersonalPoints: number }> = ({
   matches,
@@ -115,6 +166,16 @@ const RecentFormBarChart: React.FC<{ matches: FormMatchBar[]; maxPersonalPoints:
             ? { height: '4px' }
             : { height: `${heightPct}%` };
 
+          const goalsCount = Math.max(0, Math.round(m.goals || 0));
+          const ownGoalsCount = Math.max(0, Math.round(m.ownGoals || 0));
+          const assistsCount = Math.max(0, Math.round(m.assists || 0));
+          const hasBarIcons = goalsCount > 0 || ownGoalsCount > 0 || assistsCount > 0;
+          const tooltipStats: string[] = [];
+          if (goalsCount > 0) tooltipStats.push(`${goalsCount} ${goalsCount === 1 ? 'gol' : 'goluri'}`);
+          if (assistsCount > 0) tooltipStats.push(`${assistsCount} ${assistsCount === 1 ? 'assist' : 'assisturi'}`);
+          if (ownGoalsCount > 0) tooltipStats.push(`${ownGoalsCount} ${ownGoalsCount === 1 ? 'autogol' : 'autogoluri'}`);
+          const barTooltip = `vs ${m.opponent} (${m.minutes ?? 0}')${tooltipStats.length > 0 ? ` · ${tooltipStats.join(', ')}` : ''}`;
+
           return (
             <div key={idx} className="flex-1 min-w-0 flex flex-col items-center gap-1 group">
               <span className={`text-[10px] font-mono font-black tabular-nums ${textColor}`}>
@@ -124,9 +185,23 @@ const RecentFormBarChart: React.FC<{ matches: FormMatchBar[]; maxPersonalPoints:
               <div className="w-full h-40 sm:h-44 flex items-end justify-center border-b border-slate-700/70">
                 <div
                   style={barStyle}
-                  className={`w-full max-w-[28px] transition-all duration-300 shadow-sm ${barClass}`}
-                  title={`vs ${m.opponent} (${m.minutes ?? 0}')`}
-                />
+                  className={`relative overflow-visible w-full max-w-[28px] transition-all duration-300 shadow-sm ${barClass}`}
+                  title={barTooltip}
+                >
+                  {hasBarIcons && (
+                    <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex flex-col-reverse items-center gap-0.5 pointer-events-none z-10">
+                      {Array.from({ length: goalsCount }).map((_, gIdx) => (
+                        <SoccerBallIcon key={`g-${gIdx}`} variant="goal" />
+                      ))}
+                      {Array.from({ length: ownGoalsCount }).map((_, ogIdx) => (
+                        <SoccerBallIcon key={`og-${ogIdx}`} variant="ownGoal" />
+                      ))}
+                      {Array.from({ length: assistsCount }).map((_, aIdx) => (
+                        <FootballBootIcon key={`a-${aIdx}`} />
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <span className="text-[10px] font-mono font-medium text-slate-400 tracking-tight leading-none mt-0.5">
@@ -293,6 +368,9 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
       points: player.lastMatchDetails.points,
       opponent: opp?.name || String(player.lastMatchDetails.opponentClubId),
       minutes: player.lastMatchDetails.minutesPlayed,
+      goals: Number(player.lastMatchDetails.detailedStats?.goals || 0),
+      assists: Number(player.lastMatchDetails.detailedStats?.assists || 0),
+      ownGoals: Number(player.lastMatchDetails.detailedStats?.ownGoals || 0),
     });
   }
 
@@ -306,6 +384,9 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
         points: m.points,
         opponent: opp?.name || m.opponentClubId,
         minutes: m.minutesPlayed,
+        goals: Number(m.goals || 0),
+        assists: Number(m.assists || 0),
+        ownGoals: Number(m.ownGoals || 0),
       });
     });
 

@@ -43,6 +43,7 @@ export interface MatchHistoryItem {
   points: number;
   goals: number;
   assists: number;
+  ownGoals?: number;
   rating: number;
   eventsSummary?: string;
 }
@@ -69,7 +70,7 @@ export interface PlayerLastMatchDetails {
     minutes: number;
     result: number;
   };
-  detailedStats?: Record<string, number>;
+  detailedStats?: Record<string, number> & { ownGoals?: number };
   breakdownPoints: Record<string, number>;
   finalizedAt: string;
   events?: Array<{ minute: number; description: string; points: number }>;
